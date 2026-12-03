@@ -1,11 +1,13 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
+import type { WinPayload } from "@/types";
 
 export interface WinListParams {
   search?: string;
   category?: string;
   tag_id?: string;
+  job_id?: string;
   from?: string;
   to?: string;
   limit?: number;
@@ -25,6 +27,9 @@ export function useWinsQuery(params: WinListParams = {}) {
     queryKey: winKeys.list(params),
     queryFn: () =>
       apiClient.wins.list(params as Record<string, string | number>).then((res) => res.data.data),
+    // Keeps the current list mounted while a new filter loads, so keyboard focus
+    // on a role link or filter control is not dropped to the document body.
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -40,13 +45,8 @@ export function useCreateWinMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: {
-      title: string;
-      description?: string;
-      occurred_on?: string;
-      category?: string;
-      tag_ids?: string[];
-    }) => apiClient.wins.create(data).then((res) => res.data.data),
+    mutationFn: (data: WinPayload & { title: string }) =>
+      apiClient.wins.create(data).then((res) => res.data.data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: winKeys.lists() });
       toast.success("Win recorded successfully");
@@ -58,19 +58,8 @@ export function useUpdateWinMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      id,
-      data,
-    }: {
-      id: string;
-      data: {
-        title?: string;
-        description?: string;
-        occurred_on?: string;
-        category?: string;
-        tag_ids?: string[];
-      };
-    }) => apiClient.wins.update(id, data).then((res) => res.data.data),
+    mutationFn: ({ id, data }: { id: string; data: WinPayload }) =>
+      apiClient.wins.update(id, data).then((res) => res.data.data),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: winKeys.lists() });
       queryClient.invalidateQueries({

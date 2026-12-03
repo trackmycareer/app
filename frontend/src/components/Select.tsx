@@ -5,13 +5,31 @@ import { ChevronDownIcon } from "@/components/icons";
 interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
   label?: string;
   error?: string;
+  hint?: string;
 }
 
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(
-  ({ label, error, className, children, id: externalId, ...props }, ref) => {
+  (
+    {
+      label,
+      error,
+      hint,
+      className,
+      children,
+      id: externalId,
+      "aria-describedby": externalDescribedBy,
+      ...props
+    },
+    ref,
+  ) => {
     const generatedId = useId();
     const id = externalId || generatedId;
     const errorId = `${id}-error`;
+    const hintId = `${id}-hint`;
+    const describedBy =
+      [hint ? hintId : null, error ? errorId : null, externalDescribedBy]
+        .filter(Boolean)
+        .join(" ") || undefined;
 
     return (
       <div className="flex flex-col gap-1.5">
@@ -25,7 +43,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
             ref={ref}
             id={id}
             aria-invalid={!!error}
-            aria-describedby={error ? errorId : undefined}
+            aria-describedby={describedBy}
             className={[
               "w-full appearance-none rounded-[var(--radius-md)] border bg-[var(--bg-surface)]",
               "px-3 py-2 pr-9 text-sm text-[var(--text-primary)]",
@@ -50,6 +68,11 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
             height={16}
           />
         </div>
+        {hint && (
+          <p id={hintId} className="text-xs text-[var(--text-secondary)]">
+            {hint}
+          </p>
+        )}
         {error && (
           <p id={errorId} className="text-xs text-[var(--color-error)]" role="alert">
             {error}

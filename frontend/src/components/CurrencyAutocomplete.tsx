@@ -3,6 +3,7 @@ import { Autocomplete } from "@/components/Autocomplete";
 import type { AutocompleteGroup } from "@/components/Autocomplete";
 
 interface CurrencyAutocompleteProps {
+  id?: string;
   label?: string;
   placeholder?: string;
   value: string;

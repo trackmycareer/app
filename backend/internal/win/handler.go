@@ -38,9 +38,20 @@ func (h *Handler) List(c *gin.Context) {
 		Offset:   offset,
 	}
 
+	// A well formed ID that is not one of the user's roles simply matches
+	// nothing, because the query is already scoped to the user's wins.
+	if raw := c.Query("job_id"); raw != "" {
+		jobID, err := uuid.Parse(raw)
+		if err != nil {
+			response.BadRequest(c, "invalid job_id")
+			return
+		}
+		params.JobID = &jobID
+	}
+
 	wins, total, err := h.svc.List(c.Request.Context(), userID, params)
 	if err != nil {
-		if strings.Contains(err.Error(), "invalid category") {
+		if isClientError(err) {
 			response.BadRequest(c, err.Error())
 			return
 		}
@@ -59,11 +70,15 @@ func (h *Handler) List(c *gin.Context) {
 }
 
 type createWinRequest struct {
-	Title       string     `json:"title" binding:"required,max=255"`
-	Description *string    `json:"description"`
-	OccurredOn  types.Date `json:"occurred_on"`
-	Category    string     `json:"category" binding:"max=100"`
-	TagIDs      []string   `json:"tag_ids"`
+	Title          string     `json:"title" binding:"required,max=255"`
+	Description    *string    `json:"description"`
+	OccurredOn     types.Date `json:"occurred_on"`
+	Category       string     `json:"category" binding:"max=100"`
+	TagIDs         []string   `json:"tag_ids"`
+	JobID          *string    `json:"job_id"`
+	SavingMinor    *int64     `json:"saving_minor"`
+	SavingCurrency *string    `json:"saving_currency"`
+	SavingPeriod   *string    `json:"saving_period"`
 }
 
 const (
@@ -97,16 +112,26 @@ func (h *Handler) Create(c *gin.Context) {
 		return
 	}
 
+	jobID, err := parseOptionalUUID(req.JobID)
+	if err != nil {
+		response.BadRequest(c, "invalid job_id")
+		return
+	}
+
 	w := Win{
-		UserID:      userID,
-		Title:       req.Title,
-		Description: req.Description,
-		OccurredOn:  req.OccurredOn,
-		Category:    req.Category,
+		UserID:         userID,
+		Title:          req.Title,
+		Description:    req.Description,
+		OccurredOn:     req.OccurredOn,
+		Category:       req.Category,
+		JobID:          jobID,
+		SavingMinor:    req.SavingMinor,
+		SavingCurrency: req.SavingCurrency,
+		SavingPeriod:   req.SavingPeriod,
 	}
 
 	if err := h.svc.Create(c.Request.Context(), &w, tagIDs); err != nil {
-		if strings.Contains(err.Error(), "invalid category") {
+		if isClientError(err) {
 			response.BadRequest(c, err.Error())
 			return
 		}
@@ -146,12 +171,19 @@ func (h *Handler) Get(c *gin.Context) {
 	response.OK(c, w)
 }
 
+// updateWinRequest uses optional for job_id and saving_minor because null
+// clears them while an absent key leaves them unchanged. Currency and period
+// need no such distinction: the service clears them with the amount.
 type updateWinRequest struct {
-	Title       *string     `json:"title"`
-	Description *string     `json:"description"`
-	OccurredOn  *types.Date `json:"occurred_on"`
-	Category    *string     `json:"category"`
-	TagIDs      []string    `json:"tag_ids"`
+	Title          *string          `json:"title"`
+	Description    *string          `json:"description"`
+	OccurredOn     *types.Date      `json:"occurred_on"`
+	Category       *string          `json:"category"`
+	TagIDs         []string         `json:"tag_ids"`
+	JobID          optional[string] `json:"job_id"`
+	SavingMinor    optional[int64]  `json:"saving_minor"`
+	SavingCurrency *string          `json:"saving_currency"`
+	SavingPeriod   *string          `json:"saving_period"`
 }
 
 func (h *Handler) Update(c *gin.Context) {
@@ -200,6 +232,23 @@ func (h *Handler) Update(c *gin.Context) {
 	if req.Category != nil {
 		existing.Category = *req.Category
 	}
+	if req.JobID.Set {
+		jobID, err := parseOptionalUUID(req.JobID.Value)
+		if err != nil {
+			response.BadRequest(c, "invalid job_id")
+			return
+		}
+		existing.JobID = jobID
+	}
+	if req.SavingMinor.Set {
+		existing.SavingMinor = req.SavingMinor.Value
+	}
+	if req.SavingCurrency != nil {
+		existing.SavingCurrency = req.SavingCurrency
+	}
+	if req.SavingPeriod != nil {
+		existing.SavingPeriod = req.SavingPeriod
+	}
 
 	// Collect tag IDs: use provided tag_ids, or keep existing
 	var tagIDs []uuid.UUID
@@ -216,7 +265,7 @@ func (h *Handler) Update(c *gin.Context) {
 	}
 
 	if err := h.svc.Update(c.Request.Context(), &existing, tagIDs); err != nil {
-		if strings.Contains(err.Error(), "invalid category") {
+		if isClientError(err) {
 			response.BadRequest(c, err.Error())
 			return
 		}
@@ -249,6 +298,19 @@ func (h *Handler) Delete(c *gin.Context) {
 	}
 
 	response.NoContent(c)
+}
+
+// parseOptionalUUID treats nil and the empty string as "no role", which is how
+// a cleared select box arrives.
+func parseOptionalUUID(s *string) (*uuid.UUID, error) {
+	if s == nil || strings.TrimSpace(*s) == "" {
+		return nil, nil
+	}
+	id, err := uuid.Parse(strings.TrimSpace(*s))
+	if err != nil {
+		return nil, err
+	}
+	return &id, nil
 }
 
 func parseUUIDs(strs []string) ([]uuid.UUID, error) {

@@ -7,6 +7,7 @@ import type {
   User,
   AuthProvidersResponse,
   Win,
+  WinPayload,
   Tag,
   Job,
   Compensation,
@@ -249,10 +250,9 @@ export const apiClient = {
   wins: {
     list: (params?: Record<string, string | number>) =>
       api.get<{ data: { wins: Win[]; total: number } }>("/wins", { params }),
-    create: (data: Partial<Win> & { tag_ids?: string[] }) => api.post<{ data: Win }>("/wins", data),
+    create: (data: WinPayload) => api.post<{ data: Win }>("/wins", data),
     getById: (id: string) => api.get<{ data: Win }>(`/wins/${id}`),
-    update: (id: string, data: Partial<Win> & { tag_ids?: string[] }) =>
-      api.put<{ data: Win }>(`/wins/${id}`, data),
+    update: (id: string, data: WinPayload) => api.put<{ data: Win }>(`/wins/${id}`, data),
     delete: (id: string) => api.delete(`/wins/${id}`),
   },
   tags: {

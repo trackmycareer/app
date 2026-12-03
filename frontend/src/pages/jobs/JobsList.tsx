@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { Topbar } from "@/components/Topbar";
 import { Button } from "@/components/Button";
 import { ConfirmModal } from "@/components/ConfirmModal";
@@ -240,6 +240,17 @@ export default function JobsList() {
                             {job.responsibilities}
                           </p>
                         )}
+
+                        <Link
+                          to={`/wins?job=${job.id}`}
+                          aria-label={`View wins for ${job.title} at ${job.company}`}
+                          className="mt-3 inline-flex rounded-sm text-sm font-medium
+                            text-[var(--text-secondary)] underline underline-offset-2
+                            hover:text-[var(--text-primary)] focus-visible:outline-none
+                            focus-visible:ring-2 focus-visible:ring-[var(--accent-default)]"
+                        >
+                          View wins
+                        </Link>
                       </div>
 
                       {/* Action buttons */}

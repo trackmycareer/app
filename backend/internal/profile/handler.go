@@ -450,6 +450,16 @@ func (h *Handler) buildPublicProfile(c *gin.Context, u user.User) (*publicProfil
 		if wins == nil {
 			wins = []win.Win{}
 		}
+		// The public page does not show roles or savings. Savings are money the
+		// user has not chosen to publish, and the role would leak jobs even when
+		// the jobs section is hidden, so both are withheld here.
+		for i := range wins {
+			wins[i].JobID = nil
+			wins[i].Job = nil
+			wins[i].SavingMinor = nil
+			wins[i].SavingCurrency = nil
+			wins[i].SavingPeriod = nil
+		}
 		resp.Wins = wins
 	}
 

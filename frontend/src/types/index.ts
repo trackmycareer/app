@@ -106,8 +106,36 @@ export interface Win {
   occurred_on: string;
   category: string;
   tags: Tag[];
+  job_id: string | null;
+  job: WinJob | null;
+  // Saving fields are only set on cost_saving wins. Amounts are integer minor units.
+  saving_minor: number | null;
+  saving_currency: string | null;
+  saving_period: SavingPeriod | null;
   created_at: string;
   updated_at: string;
+}
+
+export type SavingPeriod = "one_off" | "annual";
+
+export interface WinJob {
+  id: string;
+  title: string;
+  company: string;
+}
+
+// Body for POST and PUT /wins. On update an absent field is left unchanged and an
+// explicit null clears it.
+export interface WinPayload {
+  title?: string;
+  description?: string;
+  occurred_on?: string;
+  category?: string;
+  tag_ids?: string[];
+  job_id?: string | null;
+  saving_minor?: number | null;
+  saving_currency?: string | null;
+  saving_period?: SavingPeriod | null;
 }
 
 export interface Tag {

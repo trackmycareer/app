@@ -14,6 +14,7 @@ export interface AutocompleteGroup {
 }
 
 export interface AutocompleteProps {
+  id?: string;
   label?: string;
   placeholder?: string;
   value: string;
@@ -30,6 +31,7 @@ export interface AutocompleteProps {
 }
 
 export function Autocomplete({
+  id,
   label,
   placeholder,
   value,
@@ -45,7 +47,7 @@ export function Autocomplete({
   emptyMessage = "No results found",
 }: AutocompleteProps) {
   const generatedId = useId();
-  const inputId = `autocomplete-input-${generatedId}`;
+  const inputId = id ?? `autocomplete-input-${generatedId}`;
   const listboxId = `autocomplete-listbox-${generatedId}`;
   const errorId = `${inputId}-error`;
 

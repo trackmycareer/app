@@ -153,3 +153,34 @@ func TestExportPacketJSONShape(t *testing.T) {
 		})
 	}
 }
+
+func TestFormatSaving(t *testing.T) {
+	i64 := func(n int64) *int64 { return &n }
+	str := func(s string) *string { return &s }
+
+	tests := []struct {
+		name     string
+		minor    *int64
+		currency *string
+		period   *string
+		want     string
+	}{
+		{name: "no saving", minor: nil, currency: str("GBP"), period: str("annual"), want: ""},
+		{name: "zero is not shown", minor: i64(0), currency: str("GBP"), want: ""},
+		{name: "annual pounds", minor: i64(1200000), currency: str("GBP"), period: str("annual"), want: "£12,000 a year"},
+		{name: "one off pounds", minor: i64(1200000), currency: str("GBP"), period: str("one_off"), want: "£12,000"},
+		{name: "pence kept", minor: i64(125050), currency: str("EUR"), period: str("one_off"), want: "€1,250.50"},
+		{name: "single penny", minor: i64(1), currency: str("USD"), want: "$0.01"},
+		{name: "millions grouped", minor: i64(123456789000), currency: str("GBP"), want: "£1,234,567,890"},
+		{name: "unknown currency uses code", minor: i64(50000), currency: str("CHF"), period: str("annual"), want: "CHF 500 a year"},
+		{name: "missing currency is bare", minor: i64(999), currency: nil, want: "9.99"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := formatSaving(tt.minor, tt.currency, tt.period); got != tt.want {
+				t.Errorf("formatSaving() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

@@ -39,11 +39,22 @@ type exportTag struct {
 }
 
 type exportWin struct {
-	Title       string     `json:"title"`
-	Description *string    `json:"description,omitempty"`
-	OccurredOn  types.Date `json:"occurred_on"`
-	Category    string     `json:"category"`
-	Tags        []string   `json:"tags"`
+	Title          string         `json:"title"`
+	Description    *string        `json:"description,omitempty"`
+	OccurredOn     types.Date     `json:"occurred_on"`
+	Category       string         `json:"category"`
+	Tags           []string       `json:"tags"`
+	Role           *exportWinRole `json:"role,omitempty"`
+	SavingMinor    *int64         `json:"saving_minor,omitempty"`
+	SavingCurrency *string        `json:"saving_currency,omitempty"`
+	SavingPeriod   *string        `json:"saving_period,omitempty"`
+}
+
+// exportWinRole names the role a win is linked to. Roles carry no stable
+// identifier in the export, so title and company are what tie the two together.
+type exportWinRole struct {
+	Title   string `json:"title"`
+	Company string `json:"company"`
 }
 
 type exportJob struct {
@@ -185,8 +196,11 @@ func (s *Service) collect(ctx context.Context, userID uuid.UUID, forMarkdown boo
 
 	// Fetch wins with tags
 	winRows, err := s.pool.Query(ctx,
-		`SELECT w.id, w.title, w.description, w.occurred_on, w.category
-		FROM wins w WHERE w.user_id = $1 ORDER BY w.occurred_on DESC`, userID)
+		`SELECT w.id, w.title, w.description, w.occurred_on, w.category,
+			j.title, j.company, w.saving_minor, w.saving_currency, w.saving_period
+		FROM wins w
+		LEFT JOIN jobs j ON j.id = w.job_id AND j.user_id = w.user_id
+		WHERE w.user_id = $1 ORDER BY w.occurred_on DESC`, userID)
 	if err != nil {
 		return ExportData{}, fmt.Errorf("fetching wins for export: %w", err)
 	}
@@ -199,9 +213,17 @@ func (s *Service) collect(ctx context.Context, userID uuid.UUID, forMarkdown boo
 	var winEntries []winEntry
 	data.Wins = []exportWin{}
 	for winRows.Next() {
-		var we winEntry
-		if err := winRows.Scan(&we.id, &we.win.Title, &we.win.Description, &we.win.OccurredOn, &we.win.Category); err != nil {
+		var (
+			we         winEntry
+			jobTitle   *string
+			jobCompany *string
+		)
+		if err := winRows.Scan(&we.id, &we.win.Title, &we.win.Description, &we.win.OccurredOn, &we.win.Category,
+			&jobTitle, &jobCompany, &we.win.SavingMinor, &we.win.SavingCurrency, &we.win.SavingPeriod); err != nil {
 			return ExportData{}, fmt.Errorf("scanning win: %w", err)
+		}
+		if jobTitle != nil && jobCompany != nil {
+			we.win.Role = &exportWinRole{Title: *jobTitle, Company: *jobCompany}
 		}
 		we.win.Tags = []string{}
 		winEntries = append(winEntries, we)
@@ -219,8 +241,8 @@ func (s *Service) collect(ctx context.Context, userID uuid.UUID, forMarkdown boo
 		wtRows, err := s.pool.Query(ctx,
 			`SELECT wt.win_id, t.name FROM win_tags wt
 			JOIN tags t ON t.id = wt.tag_id
-			WHERE wt.win_id = ANY($1)
-			ORDER BY t.name`, winIDs)
+			WHERE wt.win_id = ANY($1) AND t.user_id = $2
+			ORDER BY t.name`, winIDs, userID)
 		if err != nil {
 			return ExportData{}, fmt.Errorf("fetching win tags for export: %w", err)
 		}
@@ -548,6 +570,12 @@ func (s *Service) ExportMarkdown(ctx context.Context, userID uuid.UUID) (string,
 			b.WriteString(fmt.Sprintf("### %s\n\n", w.Title))
 			b.WriteString(fmt.Sprintf("**Date:** %s\n", w.OccurredOn.String()))
 			b.WriteString(fmt.Sprintf("**Category:** %s\n", w.Category))
+			if w.Role != nil {
+				fmt.Fprintf(&b, "**Role:** %s, %s\n", w.Role.Title, w.Role.Company)
+			}
+			if saved := formatSaving(w.SavingMinor, w.SavingCurrency, w.SavingPeriod); saved != "" {
+				fmt.Fprintf(&b, "**Saved:** %s\n", saved)
+			}
 			if len(w.Tags) > 0 {
 				b.WriteString(fmt.Sprintf("**Tags:** %s\n", strings.Join(w.Tags, ", ")))
 			}
@@ -623,4 +651,57 @@ func writeReviewPacketsMarkdown(b *strings.Builder, packets []exportPacket) {
 		fmt.Fprintf(b, "**Period:** %s to %s\n", p.PeriodStart.String(), p.PeriodEnd.String())
 		fmt.Fprintf(b, "**Template:** %s\n\n", p.Template)
 	}
+}
+
+// currencySymbols covers the currencies most users record. Anything else is
+// written as its ISO code, which is unambiguous if less friendly.
+var currencySymbols = map[string]string{
+	"GBP": "£",
+	"EUR": "€",
+	"USD": "$",
+}
+
+// formatSaving renders a saving for the Markdown export, for example
+// "£12,000 a year" or "€1,250.50". Amounts are minor units with two decimal
+// places, matching how the frontend enters them. It returns "" when there is
+// no saving to show.
+func formatSaving(minor *int64, currency, period *string) string {
+	if minor == nil || *minor <= 0 {
+		return ""
+	}
+
+	major := *minor / 100
+	cents := *minor % 100
+	amount := groupThousands(major)
+	if cents != 0 {
+		amount += fmt.Sprintf(".%02d", cents)
+	}
+
+	code := ""
+	if currency != nil {
+		code = *currency
+	}
+	if symbol, ok := currencySymbols[code]; ok {
+		amount = symbol + amount
+	} else if code != "" {
+		amount = code + " " + amount
+	}
+
+	if period != nil && *period == "annual" {
+		amount += " a year"
+	}
+	return amount
+}
+
+// groupThousands writes a non-negative integer with comma separators.
+func groupThousands(n int64) string {
+	digits := fmt.Sprintf("%d", n)
+	var b strings.Builder
+	for i, d := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(d)
+	}
+	return b.String()
 }

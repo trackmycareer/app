@@ -19,6 +19,37 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool}
 }
 
+// selectFrom reads wins with their linked role. The join also matches on
+// user_id so a win can never surface a role belonging to someone else, even if
+// a bad link were ever written.
+const selectFrom = `SELECT w.id, w.user_id, w.title, w.description, w.occurred_on, w.category,
+		w.job_id, j.id, j.title, j.company,
+		w.saving_minor, w.saving_currency, w.saving_period,
+		w.created_at, w.updated_at
+	FROM wins w
+	LEFT JOIN jobs j ON j.id = w.job_id AND j.user_id = w.user_id`
+
+func scanWin(row pgx.Row, w *Win) error {
+	var (
+		jobID      *uuid.UUID
+		jobTitle   *string
+		jobCompany *string
+	)
+	if err := row.Scan(
+		&w.ID, &w.UserID, &w.Title, &w.Description, &w.OccurredOn, &w.Category,
+		&w.JobID, &jobID, &jobTitle, &jobCompany,
+		&w.SavingMinor, &w.SavingCurrency, &w.SavingPeriod,
+		&w.CreatedAt, &w.UpdatedAt,
+	); err != nil {
+		return err
+	}
+	w.Job = nil
+	if jobID != nil && jobTitle != nil && jobCompany != nil {
+		w.Job = &JobSummary{ID: *jobID, Title: *jobTitle, Company: *jobCompany}
+	}
+	return nil
+}
+
 func (r *Repository) List(ctx context.Context, userID uuid.UUID, params ListParams) ([]Win, int, error) {
 	args := []any{userID}
 	where := `WHERE w.user_id = $1`
@@ -43,6 +74,12 @@ func (r *Repository) List(ctx context.Context, userID uuid.UUID, params ListPara
 		}
 		where += fmt.Sprintf(` AND EXISTS (SELECT 1 FROM win_tags wt WHERE wt.win_id = w.id AND wt.tag_id = $%d)`, argIdx)
 		args = append(args, tagUUID)
+		argIdx++
+	}
+
+	if params.JobID != nil {
+		where += fmt.Sprintf(` AND w.job_id = $%d`, argIdx)
+		args = append(args, *params.JobID)
 		argIdx++
 	}
 
@@ -72,9 +109,8 @@ func (r *Repository) List(ctx context.Context, userID uuid.UUID, params ListPara
 	}
 
 	query := fmt.Sprintf(
-		`SELECT w.id, w.user_id, w.title, w.description, w.occurred_on, w.category, w.created_at, w.updated_at
-		FROM wins w %s ORDER BY w.occurred_on DESC, w.created_at DESC LIMIT $%d OFFSET $%d`,
-		where, argIdx, argIdx+1,
+		`%s %s ORDER BY w.occurred_on DESC, w.created_at DESC LIMIT $%d OFFSET $%d`,
+		selectFrom, where, argIdx, argIdx+1,
 	)
 	args = append(args, limit, params.Offset)
 
@@ -88,10 +124,7 @@ func (r *Repository) List(ctx context.Context, userID uuid.UUID, params ListPara
 	var winIDs []uuid.UUID
 	for rows.Next() {
 		var w Win
-		if err := rows.Scan(
-			&w.ID, &w.UserID, &w.Title, &w.Description,
-			&w.OccurredOn, &w.Category, &w.CreatedAt, &w.UpdatedAt,
-		); err != nil {
+		if err := scanWin(rows, &w); err != nil {
 			return nil, 0, fmt.Errorf("scanning win: %w", err)
 		}
 		w.Tags = []tag.Tag{}
@@ -114,11 +147,10 @@ func (r *Repository) List(ctx context.Context, userID uuid.UUID, params ListPara
 
 func (r *Repository) GetByID(ctx context.Context, userID, winID uuid.UUID) (Win, error) {
 	var w Win
-	err := r.pool.QueryRow(ctx,
-		`SELECT id, user_id, title, description, occurred_on, category, created_at, updated_at
-		FROM wins WHERE id = $1 AND user_id = $2`,
+	err := scanWin(r.pool.QueryRow(ctx,
+		selectFrom+` WHERE w.id = $1 AND w.user_id = $2`,
 		winID, userID,
-	).Scan(&w.ID, &w.UserID, &w.Title, &w.Description, &w.OccurredOn, &w.Category, &w.CreatedAt, &w.UpdatedAt)
+	), &w)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Win{}, fmt.Errorf("win not found")
@@ -126,11 +158,6 @@ func (r *Repository) GetByID(ctx context.Context, userID, winID uuid.UUID) (Win,
 		return Win{}, fmt.Errorf("querying win: %w", err)
 	}
 
-	w.Tags = []tag.Tag{}
-	if err := r.loadTagsForWins(ctx, []Win{w}, []uuid.UUID{w.ID}); err != nil {
-		return Win{}, err
-	}
-	// loadTagsForWins operates on a copy; we need to use it directly
 	tags, err := r.getTagsForWin(ctx, winID)
 	if err != nil {
 		return Win{}, err
@@ -147,17 +174,25 @@ func (r *Repository) Create(ctx context.Context, w *Win, tagIDs []uuid.UUID) err
 	}
 	defer tx.Rollback(ctx)
 
+	// The EXISTS guard stops a win being linked to another user's role, which
+	// the foreign key alone would allow. A NULL job_id skips the guard.
 	err = tx.QueryRow(ctx,
-		`INSERT INTO wins (id, user_id, title, description, occurred_on, category)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		`INSERT INTO wins (id, user_id, title, description, occurred_on, category,
+			job_id, saving_minor, saving_currency, saving_period)
+		SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+		WHERE $7::uuid IS NULL OR EXISTS (SELECT 1 FROM jobs WHERE id = $7 AND user_id = $2)
 		RETURNING created_at, updated_at`,
 		w.ID, w.UserID, w.Title, w.Description, w.OccurredOn, w.Category,
+		w.JobID, w.SavingMinor, w.SavingCurrency, w.SavingPeriod,
 	).Scan(&w.CreatedAt, &w.UpdatedAt)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrJobNotFound
+		}
 		return fmt.Errorf("inserting win: %w", err)
 	}
 
-	if err := r.replaceWinTags(ctx, tx, w.ID, tagIDs); err != nil {
+	if err := r.replaceWinTags(ctx, tx, w.UserID, w.ID, tagIDs); err != nil {
 		return err
 	}
 
@@ -172,18 +207,27 @@ func (r *Repository) Update(ctx context.Context, w *Win, tagIDs []uuid.UUID) err
 	defer tx.Rollback(ctx)
 
 	result, err := tx.Exec(ctx,
-		`UPDATE wins SET title = $3, description = $4, occurred_on = $5, category = $6, updated_at = NOW()
-		WHERE id = $1 AND user_id = $2`,
+		`UPDATE wins SET title = $3, description = $4, occurred_on = $5, category = $6,
+			job_id = $7, saving_minor = $8, saving_currency = $9, saving_period = $10,
+			updated_at = NOW()
+		WHERE id = $1 AND user_id = $2
+			AND ($7::uuid IS NULL OR EXISTS (SELECT 1 FROM jobs WHERE id = $7 AND user_id = $2))`,
 		w.ID, w.UserID, w.Title, w.Description, w.OccurredOn, w.Category,
+		w.JobID, w.SavingMinor, w.SavingCurrency, w.SavingPeriod,
 	)
 	if err != nil {
 		return fmt.Errorf("updating win: %w", err)
 	}
 	if result.RowsAffected() == 0 {
+		// Callers load the win first, so with a role set the guard is the
+		// likely reason no row matched.
+		if w.JobID != nil {
+			return ErrJobNotFound
+		}
 		return fmt.Errorf("win not found")
 	}
 
-	if err := r.replaceWinTags(ctx, tx, w.ID, tagIDs); err != nil {
+	if err := r.replaceWinTags(ctx, tx, w.UserID, w.ID, tagIDs); err != nil {
 		return err
 	}
 
@@ -205,18 +249,23 @@ func (r *Repository) Delete(ctx context.Context, userID, winID uuid.UUID) error 
 }
 
 // replaceWinTags deletes existing win_tags for the win, then inserts the new set.
-func (r *Repository) replaceWinTags(ctx context.Context, tx pgx.Tx, winID uuid.UUID, tagIDs []uuid.UUID) error {
+// Only tags owned by the same user are attached; the foreign key alone would let
+// a client link, and then read, another user's tag by guessing its ID. Selecting
+// from tags also collapses duplicate IDs in the request.
+func (r *Repository) replaceWinTags(ctx context.Context, tx pgx.Tx, userID, winID uuid.UUID, tagIDs []uuid.UUID) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM win_tags WHERE win_id = $1`, winID); err != nil {
 		return fmt.Errorf("clearing win tags: %w", err)
 	}
+	if len(tagIDs) == 0 {
+		return nil
+	}
 
-	for _, tagID := range tagIDs {
-		if _, err := tx.Exec(ctx,
-			`INSERT INTO win_tags (win_id, tag_id) VALUES ($1, $2)`,
-			winID, tagID,
-		); err != nil {
-			return fmt.Errorf("inserting win tag: %w", err)
-		}
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO win_tags (win_id, tag_id)
+		SELECT $1, t.id FROM tags t WHERE t.id = ANY($2) AND t.user_id = $3`,
+		winID, tagIDs, userID,
+	); err != nil {
+		return fmt.Errorf("inserting win tags: %w", err)
 	}
 
 	return nil
@@ -227,7 +276,8 @@ func (r *Repository) loadTagsForWins(ctx context.Context, wins []Win, winIDs []u
 	rows, err := r.pool.Query(ctx,
 		`SELECT wt.win_id, t.id, t.user_id, t.name, t.colour
 		FROM win_tags wt
-		JOIN tags t ON t.id = wt.tag_id
+		JOIN wins w ON w.id = wt.win_id
+		JOIN tags t ON t.id = wt.tag_id AND t.user_id = w.user_id
 		WHERE wt.win_id = ANY($1)
 		ORDER BY t.name`,
 		winIDs,
@@ -264,7 +314,8 @@ func (r *Repository) getTagsForWin(ctx context.Context, winID uuid.UUID) ([]tag.
 	rows, err := r.pool.Query(ctx,
 		`SELECT t.id, t.user_id, t.name, t.colour
 		FROM win_tags wt
-		JOIN tags t ON t.id = wt.tag_id
+		JOIN wins w ON w.id = wt.win_id
+		JOIN tags t ON t.id = wt.tag_id AND t.user_id = w.user_id
 		WHERE wt.win_id = $1
 		ORDER BY t.name`,
 		winID,

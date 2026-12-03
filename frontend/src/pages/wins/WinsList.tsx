@@ -1,6 +1,6 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import type { FormEvent } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { Topbar } from "@/components/Topbar";
 import { Button } from "@/components/Button";
 import { TextInput } from "@/components/TextInput";
@@ -8,6 +8,8 @@ import { Select } from "@/components/Select";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { CategoryBadge, CATEGORY_OPTIONS } from "@/components/CategoryBadge";
 import { TagBadge } from "@/components/TagBadge";
+import { JobOptionGroups } from "@/components/JobOptionGroups";
+import { LiveRegion } from "@/components/LiveRegion";
 import { FileTextIcon, SpinnerIcon, TrophyIcon } from "@/components/icons";
 import {
   useWinsQuery,
@@ -16,6 +18,9 @@ import {
 } from "@/hooks/queries/useWinsQuery";
 import type { WinListParams } from "@/hooks/queries/useWinsQuery";
 import { useTagsQuery } from "@/hooks/queries/useTagsQuery";
+import { useJobsQuery } from "@/hooks/queries/useJobsQuery";
+import { findCoveringJob } from "@/lib/jobs";
+import { formatMoney } from "@/lib/money";
 import type { Win } from "@/types";
 
 const PAGE_SIZE = 20;
@@ -24,8 +29,16 @@ function todayISO(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+function savingLabel(win: Win): string | null {
+  if (win.saving_minor == null || !win.saving_currency) return null;
+  const amount = formatMoney(win.saving_minor, win.saving_currency);
+  return win.saving_period === "annual" ? `${amount} a year saved` : `${amount} saved`;
+}
+
 export default function WinsList() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const filterJob = searchParams.get("job") ?? "";
 
   // Quick-add form state
   const [title, setTitle] = useState("");
@@ -41,6 +54,25 @@ export default function WinsList() {
   const [filterCategory, setFilterCategory] = useState("");
   const [offset, setOffset] = useState(0);
 
+  // The role filter can change from the select or from a role link on a card, so
+  // pagination resets whenever the URL value changes rather than in one handler.
+  const [lastFilterJob, setLastFilterJob] = useState(filterJob);
+  if (lastFilterJob !== filterJob) {
+    setLastFilterJob(filterJob);
+    setOffset(0);
+  }
+
+  // Results are only announced once the user has changed a filter, not on first load.
+  const filterKey = `${search}\u0000${filterCategory}\u0000${filterJob}`;
+  const [lastFilterKey, setLastFilterKey] = useState(filterKey);
+  const [filtersChanged, setFiltersChanged] = useState(false);
+  if (lastFilterKey !== filterKey) {
+    setLastFilterKey(filterKey);
+    setFiltersChanged(true);
+  }
+
+  const roleFilterRef = useRef<HTMLSelectElement>(null);
+
   // Delete modal state
   const [deleteTarget, setDeleteTarget] = useState<Win | null>(null);
 
@@ -51,9 +83,11 @@ export default function WinsList() {
   };
   if (search) params.search = search;
   if (filterCategory) params.category = filterCategory;
+  if (filterJob) params.job_id = filterJob;
 
-  const { data: winsData, isLoading, isError } = useWinsQuery(params);
+  const { data: winsData, isLoading, isError, isPlaceholderData } = useWinsQuery(params);
   const { data: tags } = useTagsQuery();
+  const { data: jobs } = useJobsQuery();
   const createMutation = useCreateWinMutation();
   const deleteMutation = useDeleteWinMutation();
 
@@ -86,11 +120,23 @@ export default function WinsList() {
           category,
           description: description.trim() || undefined,
           tag_ids: selectedTagIds.length > 0 ? selectedTagIds : undefined,
+          // A win added while filtered by role belongs to that role, otherwise it would vanish from the list.
+          job_id: filterJob || (jobs ? findCoveringJob(jobs, occurredOn)?.id : undefined) || null,
         },
         { onSuccess: resetForm },
       );
     },
-    [title, occurredOn, category, description, selectedTagIds, createMutation, resetForm],
+    [
+      title,
+      occurredOn,
+      category,
+      description,
+      selectedTagIds,
+      filterJob,
+      jobs,
+      createMutation,
+      resetForm,
+    ],
   );
 
   const handleTagToggle = useCallback((tagId: string) => {
@@ -115,6 +161,42 @@ export default function WinsList() {
     setFilterCategory(value);
     setOffset(0);
   }, []);
+
+  const setFilterJob = useCallback(
+    (value: string) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (value) next.set("job", value);
+          else next.delete("job");
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+
+  // A stale or hand-edited ?job= (for example a deleted role) would otherwise
+  // leave the list silently empty, so drop it once we know the user's roles.
+  useEffect(() => {
+    if (jobs && filterJob && !jobs.some((j) => j.id === filterJob)) {
+      setFilterJob("");
+    }
+  }, [jobs, filterJob, setFilterJob]);
+
+  // Blank while new results load, so the region changes and re-announces even when
+  // the count is the same as before.
+  let resultsMessage = "";
+  if (filtersChanged && winsData && !isLoading && !isError && !isPlaceholderData) {
+    if (total === 0) {
+      resultsMessage = filterJob
+        ? "No wins linked to this role yet."
+        : "No wins match these filters.";
+    } else {
+      resultsMessage = total === 1 ? "1 win" : `${total} wins`;
+    }
+  }
 
   const hasMore = offset + PAGE_SIZE < total;
   const hasPrevious = offset > 0;
@@ -234,42 +316,53 @@ export default function WinsList() {
         </section>
 
         {/* Filters */}
-        <section
-          aria-label="Filter wins"
-          className="flex flex-col gap-3 sm:flex-row sm:items-center"
-        >
-          <div className="flex-1">
-            <TextInput
-              placeholder="Search wins..."
-              value={search}
-              onChange={(e) => handleSearchChange(e.target.value)}
-              aria-label="Search wins"
-            />
-          </div>
-          <div className="w-full sm:w-48">
-            <Select
-              value={filterCategory}
-              onChange={(e) => handleFilterCategoryChange(e.target.value)}
-              aria-label="Filter by category"
+        <section aria-label="Filter wins" className="space-y-3">
+          <TextInput
+            placeholder="Search wins..."
+            value={search}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            aria-label="Search wins"
+          />
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="w-full sm:w-48">
+              <Select
+                value={filterCategory}
+                onChange={(e) => handleFilterCategoryChange(e.target.value)}
+                aria-label="Filter by category"
+              >
+                <option value="">All categories</option>
+                {CATEGORY_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            {jobs && jobs.length > 0 && (
+              <div className="w-full sm:w-56">
+                <Select
+                  ref={roleFilterRef}
+                  value={filterJob}
+                  onChange={(e) => setFilterJob(e.target.value)}
+                  aria-label="Filter by role"
+                >
+                  <option value="">All roles</option>
+                  <JobOptionGroups jobs={jobs} />
+                </Select>
+              </div>
+            )}
+            <Link
+              to="/packets/new"
+              className="hidden shrink-0 items-center gap-1.5 rounded-[var(--radius-md)] px-3 py-1.5 text-sm
+                font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)]
+                hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2
+                focus-visible:ring-[var(--accent-default)] sm:ml-auto sm:inline-flex"
             >
-              <option value="">All categories</option>
-              {CATEGORY_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </Select>
+              <FileTextIcon width={16} height={16} aria-hidden="true" />
+              Build a review packet
+            </Link>
           </div>
-          <Link
-            to="/packets/new"
-            className="hidden shrink-0 items-center gap-1.5 rounded-[var(--radius-md)] px-3 py-1.5 text-sm
-              font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)]
-              hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2
-              focus-visible:ring-[var(--accent-default)] sm:inline-flex"
-          >
-            <FileTextIcon width={16} height={16} aria-hidden="true" />
-            Build a review packet
-          </Link>
+          <LiveRegion message={resultsMessage} />
         </section>
 
         {/* Wins list */}
@@ -296,7 +389,32 @@ export default function WinsList() {
             </div>
           )}
 
-          {!isLoading && !isError && wins.length === 0 && (
+          {!isLoading && !isError && wins.length === 0 && filterJob && (
+            <div className="py-16 text-center">
+              <TrophyIcon
+                width={48}
+                height={48}
+                className="mx-auto mb-4 text-[var(--accent-default)]"
+                aria-hidden="true"
+              />
+              <h2 className="mb-4 text-lg font-semibold text-[var(--text-primary)]">
+                No wins linked to this role yet.
+              </h2>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setFilterJob("");
+                  // This button disappears with the empty state, so hand focus to the filter it reset.
+                  roleFilterRef.current?.focus();
+                }}
+              >
+                Show all roles
+              </Button>
+            </div>
+          )}
+
+          {!isLoading && !isError && wins.length === 0 && !filterJob && (
             <div className="py-16 text-center">
               <TrophyIcon
                 width={48}
@@ -330,6 +448,11 @@ export default function WinsList() {
                         <h3 className="font-medium text-[var(--text-primary)]">{win.title}</h3>
                         <CategoryBadge category={win.category} />
                       </div>
+                      {savingLabel(win) && (
+                        <p className="mb-1 text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                          {savingLabel(win)}
+                        </p>
+                      )}
                       {win.description && (
                         <p className="mb-2 line-clamp-2 text-sm text-[var(--text-secondary)]">
                           {win.description}
@@ -346,6 +469,24 @@ export default function WinsList() {
                             year: "numeric",
                           })}
                         </time>
+                        {win.job && (
+                          <>
+                            <span className="text-[var(--text-tertiary)]" aria-hidden="true">
+                              &middot;
+                            </span>
+                            <Link
+                              to={`/wins?job=${win.job.id}`}
+                              aria-label={`Show wins for ${win.job.title}, ${win.job.company}`}
+                              className="min-w-0 max-w-full truncate rounded-sm text-xs
+                                text-[var(--text-secondary)] underline underline-offset-2
+                                hover:text-[var(--text-primary)]
+                                focus-visible:outline-none focus-visible:ring-2
+                                focus-visible:ring-[var(--accent-default)]"
+                            >
+                              {win.job.title}, {win.job.company}
+                            </Link>
+                          </>
+                        )}
                         {win.tags.length > 0 && (
                           <>
                             <span className="text-[var(--text-tertiary)]" aria-hidden="true">
