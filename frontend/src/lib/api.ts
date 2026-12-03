@@ -248,7 +248,7 @@ export const apiClient = {
   },
   wins: {
     list: (params?: Record<string, string | number>) =>
-      api.get<{ data: Win[] }>("/wins", { params }),
+      api.get<{ data: { wins: Win[]; total: number } }>("/wins", { params }),
     create: (data: Partial<Win> & { tag_ids?: string[] }) => api.post<{ data: Win }>("/wins", data),
     getById: (id: string) => api.get<{ data: Win }>(`/wins/${id}`),
     update: (id: string, data: Partial<Win> & { tag_ids?: string[] }) =>

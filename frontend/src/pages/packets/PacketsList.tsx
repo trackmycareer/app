@@ -35,7 +35,7 @@ export default function PacketsList() {
     (listRef.current ?? emptyHeadingRef.current)?.focus();
   }, [packets]);
 
-  const winsTotal = (winsQuery.data as { total?: number } | undefined)?.total;
+  const winsTotal = winsQuery.data?.total;
   const noWins = winsTotal === 0;
   const empty = !isLoading && !isError && (packets?.length ?? 0) === 0;
 

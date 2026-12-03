@@ -43,15 +43,7 @@ export default function SkillForm() {
   const { data: certsData } = useCertsQuery({});
   const { data: jobsData } = useJobsQuery();
 
-  const wins = useMemo(() => {
-    if (!winsData) return [];
-    const raw = winsData as unknown;
-    if (Array.isArray(raw)) return raw;
-    if (raw && typeof raw === "object" && "wins" in raw) {
-      return (raw as { wins: unknown[] }).wins ?? [];
-    }
-    return [];
-  }, [winsData]);
+  const wins = useMemo(() => winsData?.wins ?? [], [winsData]);
 
   const certs = useMemo(() => {
     if (!certsData) return [];

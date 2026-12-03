@@ -26,7 +26,7 @@ export default function PacketBuilder() {
   const from = params.get("from");
   const to = params.get("to");
   const validQuery = !!from && !!to && isValidISODate(from) && isValidISODate(to);
-  const winsTotal = (winsQuery.data as { total?: number } | undefined)?.total;
+  const winsTotal = winsQuery.data?.total;
 
   let content;
   // A failed background refetch keeps the old data; only a failed first load

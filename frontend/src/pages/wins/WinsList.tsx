@@ -57,8 +57,8 @@ export default function WinsList() {
   const createMutation = useCreateWinMutation();
   const deleteMutation = useDeleteWinMutation();
 
-  const wins = winsData?.data ?? [];
-  const total = (winsData as { data: Win[]; total?: number } | undefined)?.total ?? wins.length;
+  const wins = winsData?.wins ?? [];
+  const total = winsData?.total ?? wins.length;
 
   const resetForm = useCallback(() => {
     setTitle("");

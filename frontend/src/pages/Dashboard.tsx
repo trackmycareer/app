@@ -77,12 +77,12 @@ export default function Dashboard() {
 
   const wins: Win[] = useMemo(() => {
     if (!winsData) return [];
-    return winsData?.data ?? [];
+    return winsData?.wins ?? [];
   }, [winsData]);
 
   const totalWins = useMemo(() => {
     if (!winsData) return 0;
-    return (winsData as { data: Win[]; total?: number })?.total ?? wins.length;
+    return winsData?.total ?? wins.length;
   }, [winsData, wins.length]);
 
   const currentRole: Job | null = useMemo(() => {
