@@ -13,7 +13,7 @@ export function LevelUpModal({ award, onDismiss }: { award: Award; onDismiss: ()
   }, [onDismiss]);
 
   return createPortal(
-    <div className="fixed inset-0 z-[100]" role="presentation">
+    <div className="fixed inset-0 z-[100] print:hidden" role="presentation">
       {/* Backdrop overlay button */}
       <button
         className="absolute inset-0 h-full w-full bg-black/70"

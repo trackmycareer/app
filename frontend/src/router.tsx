@@ -42,6 +42,10 @@ const Security = lazy(() => import("@/pages/security/Security"));
 const Support = lazy(() => import("@/pages/support/Support"));
 const SupportThankYou = lazy(() => import("@/pages/support/ThankYou"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
+const PacketsList = lazy(() => import("@/pages/packets/PacketsList"));
+const PacketBuilder = lazy(() => import("@/pages/packets/PacketBuilder"));
+const PacketDetail = lazy(() => import("@/pages/packets/PacketDetail"));
+const SharedPacket = lazy(() => import("@/pages/shared/SharedPacket"));
 
 function SuspenseWrapper({ children }: { children: React.ReactNode }) {
   return (
@@ -138,6 +142,17 @@ export const router = createBrowserRouter([
     ),
   },
 
+  // Review packet shared with a manager (no auth, no app layout). Only ever
+  // rendered on the app domain: main.tsx swaps in CustomDomainProfile elsewhere.
+  {
+    path: "/shared/:token",
+    element: (
+      <SuspenseWrapper>
+        <SharedPacket />
+      </SuspenseWrapper>
+    ),
+  },
+
   // Protected routes
   {
     element: <RequireAuth />,
@@ -178,6 +193,38 @@ export const router = createBrowserRouter([
             element: (
               <SuspenseWrapper>
                 <WinForm />
+              </SuspenseWrapper>
+            ),
+          },
+          {
+            path: "packets",
+            element: (
+              <SuspenseWrapper>
+                <PacketsList />
+              </SuspenseWrapper>
+            ),
+          },
+          {
+            path: "packets/new",
+            element: (
+              <SuspenseWrapper>
+                <PacketBuilder />
+              </SuspenseWrapper>
+            ),
+          },
+          {
+            path: "packets/:id",
+            element: (
+              <SuspenseWrapper>
+                <PacketDetail />
+              </SuspenseWrapper>
+            ),
+          },
+          {
+            path: "packets/:id/edit",
+            element: (
+              <SuspenseWrapper>
+                <PacketBuilder />
               </SuspenseWrapper>
             ),
           },

@@ -56,11 +56,7 @@ export default function LinkCallback() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-[var(--bg-base)]">
       <div className="flex flex-col items-center gap-3">
-        <SpinnerIcon
-          width={32}
-          height={32}
-          className="animate-spin text-[var(--accent-default)]"
-        />
+        <SpinnerIcon width={32} height={32} className="animate-spin text-[var(--accent-default)]" />
         <p className="text-sm text-[var(--text-secondary)]">Linking account...</p>
       </div>
     </div>

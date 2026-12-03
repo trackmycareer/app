@@ -225,8 +225,11 @@ export default function Login() {
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               {error && (
-                <p className="rounded-[var(--radius-md)] bg-[var(--color-error)]/10 px-3 py-2 text-sm
-                  text-[var(--color-error)]" role="alert">
+                <p
+                  className="rounded-[var(--radius-md)] bg-[var(--color-error)]/10 px-3 py-2 text-sm
+                  text-[var(--color-error)]"
+                  role="alert"
+                >
                   {error}
                 </p>
               )}

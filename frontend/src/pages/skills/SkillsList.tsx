@@ -7,10 +7,7 @@ import { Select } from "@/components/Select";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { ProficiencyDots } from "@/components/ProficiencyDots";
 import { ZapIcon, SpinnerIcon } from "@/components/icons";
-import {
-  useSkillsQuery,
-  useDeleteSkillMutation,
-} from "@/hooks/queries/useSkillsQuery";
+import { useSkillsQuery, useDeleteSkillMutation } from "@/hooks/queries/useSkillsQuery";
 import type { Skill } from "@/types";
 
 export default function SkillsList() {
@@ -23,7 +20,11 @@ export default function SkillsList() {
   // Delete modal state
   const [deleteTarget, setDeleteTarget] = useState<Skill | null>(null);
 
-  const { data: skillsData, isLoading, isError } = useSkillsQuery({
+  const {
+    data: skillsData,
+    isLoading,
+    isError,
+  } = useSkillsQuery({
     search: search || undefined,
     category: filterCategory || undefined,
   });
@@ -184,9 +185,7 @@ export default function SkillsList() {
                         style={{ animationDelay: `${index * 50}ms` }}
                       >
                         <div className="mb-2 flex items-start justify-between gap-2">
-                          <h3 className="font-medium text-[var(--text-primary)]">
-                            {skill.name}
-                          </h3>
+                          <h3 className="font-medium text-[var(--text-primary)]">{skill.name}</h3>
                           {skill.evidence.length > 0 && (
                             <span
                               className="inline-flex h-5 min-w-5 items-center justify-center

@@ -80,17 +80,14 @@ export function ActivityHeatmap({ data, days = 365 }: ActivityHeatmapProps) {
     return { weeks: weeksArr, monthLabels: months };
   }, [data, days]);
 
-  const totalContributions = useMemo(
-    () => data.reduce((sum, e) => sum + e.count, 0),
-    [data],
-  );
+  const totalContributions = useMemo(() => data.reduce((sum, e) => sum + e.count, 0), [data]);
 
   return (
     <div className="relative">
       <div className="mb-3 flex items-center justify-between">
         <p className="text-xs text-[var(--text-tertiary)]">
-          {totalContributions} activit{totalContributions === 1 ? "y" : "ies"} in the last{" "}
-          {days} days
+          {totalContributions} activit{totalContributions === 1 ? "y" : "ies"} in the last {days}{" "}
+          days
         </p>
       </div>
 
@@ -150,7 +147,7 @@ export function ActivityHeatmap({ data, days = 365 }: ActivityHeatmapProps) {
                               text: `${cell.count} activit${cell.count === 1 ? "y" : "ies"} on ${formatDate(cell.date)}`,
                               x: rect.left + rect.width / 2,
                               y: rect.top,
-                            }
+                            },
                       );
                     }}
                     role="presentation"

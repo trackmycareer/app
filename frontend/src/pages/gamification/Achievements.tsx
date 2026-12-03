@@ -25,21 +25,11 @@ export default function Achievements() {
     isError: progressError,
   } = useGamificationProgress();
 
-  const {
-    data: badges,
-    isLoading: badgesLoading,
-    isError: badgesError,
-  } = useGamificationBadges();
+  const { data: badges, isLoading: badgesLoading, isError: badgesError } = useGamificationBadges();
 
-  const {
-    data: heatmap,
-    isLoading: heatmapLoading,
-  } = useGamificationHeatmap(365);
+  const { data: heatmap, isLoading: heatmapLoading } = useGamificationHeatmap(365);
 
-  const earnedCount = useMemo(
-    () => (badges ?? []).filter((b: Badge) => b.earned).length,
-    [badges],
-  );
+  const earnedCount = useMemo(() => (badges ?? []).filter((b: Badge) => b.earned).length, [badges]);
 
   const totalCount = (badges ?? []).length;
 
@@ -146,7 +136,11 @@ export default function Achievements() {
         )}
 
         {/* Badges */}
-        <section aria-label="Badges" className="animate-fade-in-up" style={{ animationDelay: "200ms" }}>
+        <section
+          aria-label="Badges"
+          className="animate-fade-in-up"
+          style={{ animationDelay: "200ms" }}
+        >
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-base font-semibold text-[var(--text-primary)]">Badges</h2>
             {!badgesLoading && !badgesError && (

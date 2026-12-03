@@ -14,8 +14,7 @@ export const jobKeys = {
 export function useJobsQuery() {
   return useQuery({
     queryKey: jobKeys.list(),
-    queryFn: () =>
-      apiClient.jobs.list().then((res) => res.data.data),
+    queryFn: () => apiClient.jobs.list().then((res) => res.data.data),
   });
 }
 
@@ -31,8 +30,7 @@ export function useCreateJobMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: Partial<Job>) =>
-      apiClient.jobs.create(data).then((res) => res.data.data),
+    mutationFn: (data: Partial<Job>) => apiClient.jobs.create(data).then((res) => res.data.data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: jobKeys.lists() });
       toast.success("Role added successfully");
@@ -44,13 +42,8 @@ export function useUpdateJobMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      id,
-      data,
-    }: {
-      id: string;
-      data: Partial<Job>;
-    }) => apiClient.jobs.update(id, data).then((res) => res.data.data),
+    mutationFn: ({ id, data }: { id: string; data: Partial<Job> }) =>
+      apiClient.jobs.update(id, data).then((res) => res.data.data),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: jobKeys.lists() });
       queryClient.invalidateQueries({

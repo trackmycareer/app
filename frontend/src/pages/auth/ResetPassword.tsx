@@ -64,13 +64,10 @@ export default function ResetPassword() {
     }
   };
 
-  const handleMFASuccess = useCallback(
-    async () => {
-      toast.success("Password reset successfully. Please sign in with your new password.");
-      navigate("/login", { replace: true });
-    },
-    [navigate],
-  );
+  const handleMFASuccess = useCallback(async () => {
+    toast.success("Password reset successfully. Please sign in with your new password.");
+    navigate("/login", { replace: true });
+  }, [navigate]);
 
   const handleMFACancel = useCallback(() => {
     setMfaSession(null);

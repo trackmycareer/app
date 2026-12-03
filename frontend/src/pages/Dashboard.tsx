@@ -6,11 +6,7 @@ import { CategoryBadge } from "@/components/CategoryBadge";
 import { ActivityHeatmap } from "@/components/ActivityHeatmap";
 import { SectionLoader } from "@/components/SectionLoader";
 import { SectionError } from "@/components/SectionError";
-import {
-  TrophyIcon,
-  AwardIcon,
-  AlertTriangleIcon,
-} from "@/components/icons";
+import { TrophyIcon, AwardIcon, AlertTriangleIcon } from "@/components/icons";
 import { useAuthStore } from "@/stores/auth";
 import { useWinsQuery } from "@/hooks/queries/useWinsQuery";
 import { useJobsQuery } from "@/hooks/queries/useJobsQuery";
@@ -72,17 +68,9 @@ export default function Dashboard() {
 
   const { data: jobsData, isLoading: jobsLoading } = useJobsQuery();
 
-  const {
-    data: certsData,
-    isLoading: certsLoading,
-    isError: certsError,
-  } = useCertsQuery({});
+  const { data: certsData, isLoading: certsLoading, isError: certsError } = useCertsQuery({});
 
-  const {
-    data: skillsData,
-    isLoading: skillsLoading,
-    isError: skillsError,
-  } = useSkillsQuery({});
+  const { data: skillsData, isLoading: skillsLoading, isError: skillsError } = useSkillsQuery({});
 
   const { data: gamificationProgress } = useGamificationProgress();
   const { data: heatmapData } = useGamificationHeatmap(365);
@@ -151,9 +139,10 @@ export default function Dashboard() {
   );
 
   const greeting = getGreeting();
-  const streakText = gamificationProgress && gamificationProgress.current_streak > 0
-    ? `You're on a ${gamificationProgress.current_streak}-day streak. Keep it going.`
-    : "Start logging wins to build your streak.";
+  const streakText =
+    gamificationProgress && gamificationProgress.current_streak > 0
+      ? `You're on a ${gamificationProgress.current_streak}-day streak. Keep it going.`
+      : "Start logging wins to build your streak.";
 
   return (
     <>
@@ -253,7 +242,10 @@ export default function Dashboard() {
               </div>
             </div>
 
-            <div className="hidden bg-[var(--border-subtle)] sm:mx-2 sm:block sm:h-8 sm:w-px" aria-hidden="true" />
+            <div
+              className="hidden bg-[var(--border-subtle)] sm:mx-2 sm:block sm:h-8 sm:w-px"
+              aria-hidden="true"
+            />
 
             <div className="flex flex-1 items-center gap-3">
               <div
@@ -351,16 +343,22 @@ export default function Dashboard() {
               <>
                 <ul className="space-y-1" aria-label="Recent wins list">
                   {wins.map((win) => (
-                    <li key={win.id} className="flex gap-3 py-2.5 border-b border-[var(--border-subtle)] last:border-b-0">
+                    <li
+                      key={win.id}
+                      className="flex gap-3 py-2.5 border-b border-[var(--border-subtle)] last:border-b-0"
+                    >
                       <div
                         className="mt-0.5 w-[3px] flex-shrink-0 self-stretch rounded-full"
                         style={{
-                          backgroundColor: CATEGORY_MARKER_COLOURS[win.category] ?? "var(--text-tertiary)",
+                          backgroundColor:
+                            CATEGORY_MARKER_COLOURS[win.category] ?? "var(--text-tertiary)",
                         }}
                         aria-hidden="true"
                       />
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium text-[var(--text-primary)]">{win.title}</p>
+                        <p className="text-sm font-medium text-[var(--text-primary)]">
+                          {win.title}
+                        </p>
                         <div className="mt-1 flex flex-wrap items-center gap-2">
                           <CategoryBadge category={win.category} />
                           <time
@@ -380,7 +378,9 @@ export default function Dashboard() {
                 </ul>
                 <div className="mt-4">
                   <Link to="/wins">
-                    <Button size="sm" variant="secondary">Record a win</Button>
+                    <Button size="sm" variant="secondary">
+                      Record a win
+                    </Button>
                   </Link>
                 </div>
               </>
@@ -414,7 +414,9 @@ export default function Dashboard() {
                   className="mx-auto mb-2 text-[var(--text-tertiary)]"
                   aria-hidden="true"
                 />
-                <p className="text-sm text-[var(--text-secondary)]">No certifications expiring soon.</p>
+                <p className="text-sm text-[var(--text-secondary)]">
+                  No certifications expiring soon.
+                </p>
               </div>
             )}
 
@@ -429,7 +431,9 @@ export default function Dashboard() {
                       className="flex items-center justify-between border-b border-[var(--border-subtle)] py-2.5 last:border-b-0"
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium text-[var(--text-primary)]">{cert.name}</p>
+                        <p className="text-sm font-medium text-[var(--text-primary)]">
+                          {cert.name}
+                        </p>
                         <p className="text-xs text-[var(--text-tertiary)]">
                           Expires{" "}
                           {new Date(cert.expiry_date!).toLocaleDateString("en-GB", {

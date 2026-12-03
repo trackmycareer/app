@@ -1,5 +1,5 @@
 import { useEffect, useRef, useCallback, useId } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { CloseIcon } from "@/components/icons";
 
@@ -8,9 +8,11 @@ interface ModalProps {
   onClose: () => void;
   title: string;
   children: ReactNode;
+  // Element to focus when the modal opens. Defaults to the first button or input.
+  initialFocusRef?: RefObject<HTMLElement | null>;
 }
 
-export function Modal({ open, onClose, title, children }: ModalProps) {
+export function Modal({ open, onClose, title, children, initialFocusRef }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const previousActiveElement = useRef<Element | null>(null);
@@ -51,22 +53,32 @@ export function Modal({ open, onClose, title, children }: ModalProps) {
     return () => dialog.removeEventListener("keydown", handleTab);
   }, [open]);
 
+  // Keyed on `open` alone so a new onClose identity on re-render does not
+  // restore focus out of the dialog and back in again.
   useEffect(() => {
-    if (open) {
-      previousActiveElement.current = document.activeElement;
-      document.addEventListener("keydown", handleKeyDown);
-      document.body.style.overflow = "hidden";
-      requestAnimationFrame(() => {
-        dialogRef.current?.querySelector<HTMLElement>("button, input")?.focus();
-      });
-    }
+    if (!open) return;
+    previousActiveElement.current = document.activeElement;
+    document.body.style.overflow = "hidden";
+    const raf = requestAnimationFrame(() => {
+      const target =
+        initialFocusRef?.current ?? dialogRef.current?.querySelector<HTMLElement>("button, input");
+      target?.focus();
+    });
     return () => {
-      document.removeEventListener("keydown", handleKeyDown);
+      cancelAnimationFrame(raf);
       document.body.style.overflow = "";
       if (previousActiveElement.current instanceof HTMLElement) {
         previousActiveElement.current.focus();
       }
     };
+    // initialFocusRef is a stable ref object; reading it only on open is intended.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
   }, [open, handleKeyDown]);
 
   if (!open) return null;

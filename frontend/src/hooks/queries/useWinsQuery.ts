@@ -24,9 +24,7 @@ export function useWinsQuery(params: WinListParams = {}) {
   return useQuery({
     queryKey: winKeys.list(params),
     queryFn: () =>
-      apiClient.wins
-        .list(params as Record<string, string | number>)
-        .then((res) => res.data),
+      apiClient.wins.list(params as Record<string, string | number>).then((res) => res.data),
   });
 }
 

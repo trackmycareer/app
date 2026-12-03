@@ -19,16 +19,12 @@ export function StreakCounter({ currentStreak, longestStreak }: StreakCounterPro
       aria-label={`Current streak: ${currentStreak} days`}
     >
       <div className="flex items-baseline gap-1.5">
-        <span className="text-4xl font-bold text-[var(--text-primary)]">
-          {currentStreak}
-        </span>
+        <span className="text-4xl font-bold text-[var(--text-primary)]">{currentStreak}</span>
         <span className="text-2xl" aria-hidden="true">
           {isActive ? "🔥" : ""}
         </span>
       </div>
-      <p className="mt-0.5 text-sm font-medium text-[var(--text-secondary)]">
-        day streak
-      </p>
+      <p className="mt-0.5 text-sm font-medium text-[var(--text-secondary)]">day streak</p>
       <p className="mt-2 text-xs text-[var(--text-tertiary)]">
         Longest: {longestStreak} day{longestStreak !== 1 ? "s" : ""}
       </p>

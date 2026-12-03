@@ -140,11 +140,7 @@ export default function Security() {
                 className="flex h-10 w-10 items-center justify-center rounded-full
                   bg-[var(--color-success)]/10"
               >
-                <ShieldCheckIcon
-                  width={20}
-                  height={20}
-                  className="text-[var(--color-success)]"
-                />
+                <ShieldCheckIcon width={20} height={20} className="text-[var(--color-success)]" />
               </div>
             ) : (
               <div
@@ -287,9 +283,7 @@ export default function Security() {
                           : "bg-[var(--bg-elevated)] text-[var(--text-secondary)]",
                       ].join(" ")}
                     >
-                      {remaining < 3 && (
-                        <AlertTriangleIcon width={12} height={12} />
-                      )}
+                      {remaining < 3 && <AlertTriangleIcon width={12} height={12} />}
                       {remaining} remaining
                     </span>
                   </div>
@@ -317,12 +311,10 @@ export default function Security() {
             className="rounded-[var(--radius-xl)] border border-red-300 bg-[var(--bg-surface)] p-5"
             aria-label="Disable multi-factor authentication"
           >
-            <h2 className="mb-2 text-base font-semibold text-[var(--color-error)]">
-              Disable MFA
-            </h2>
+            <h2 className="mb-2 text-base font-semibold text-[var(--color-error)]">Disable MFA</h2>
             <p className="mb-4 text-sm text-[var(--text-secondary)]">
-              This will remove all authenticator apps, passkeys, and backup codes from your
-              account. You will only need your password to sign in.
+              This will remove all authenticator apps, passkeys, and backup codes from your account.
+              You will only need your password to sign in.
             </p>
             <Button
               type="button"
@@ -374,9 +366,7 @@ export default function Security() {
               className="flex items-center justify-between border-b border-[var(--border-subtle)]
                 px-5 py-4"
             >
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-                New backup codes
-              </h2>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">New backup codes</h2>
             </div>
             <div className="p-5">
               <BackupCodesDisplay

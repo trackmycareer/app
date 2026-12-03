@@ -39,14 +39,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
       return (
         <div className="flex min-h-[400px] flex-col items-center justify-center gap-4 p-8">
-          <AlertTriangleIcon
-            width={48}
-            height={48}
-            className="text-[var(--color-warning)]"
-          />
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-            Something went wrong
-          </h2>
+          <AlertTriangleIcon width={48} height={48} className="text-[var(--color-warning)]" />
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Something went wrong</h2>
           <p className="max-w-md text-center text-sm text-[var(--text-secondary)]">
             {this.state.error?.message || "An unexpected error occurred."}
           </p>

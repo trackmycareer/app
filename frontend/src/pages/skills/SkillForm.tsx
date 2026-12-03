@@ -114,10 +114,7 @@ export default function SkillForm() {
       };
 
       if (isEditing && id) {
-        updateMutation.mutate(
-          { id, data: payload },
-          { onSuccess: () => navigate("/skills") },
-        );
+        updateMutation.mutate({ id, data: payload }, { onSuccess: () => navigate("/skills") });
       } else {
         createMutation.mutate(payload, {
           onSuccess: () => navigate("/skills"),
@@ -129,13 +126,16 @@ export default function SkillForm() {
 
   const handleAddEvidence = useCallback(() => {
     if (!id || !addEvidenceId) return;
-    addEvidenceMutation.mutate({
-      skillId: id,
-      evidenceType: addEvidenceType,
-      evidenceId: addEvidenceId,
-    }, {
-      onSuccess: () => setAddEvidenceId(""),
-    });
+    addEvidenceMutation.mutate(
+      {
+        skillId: id,
+        evidenceType: addEvidenceType,
+        evidenceId: addEvidenceId,
+      },
+      {
+        onSuccess: () => setAddEvidenceId(""),
+      },
+    );
   }, [id, addEvidenceType, addEvidenceId, addEvidenceMutation]);
 
   const handleRemoveEvidence = useCallback(
@@ -310,9 +310,7 @@ export default function SkillForm() {
               className="space-y-3 rounded-[var(--radius-lg)] border border-[var(--border-default)]
                 bg-[var(--bg-base)] p-4"
             >
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                Evidence
-              </h3>
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Evidence</h3>
 
               {/* Existing evidence items */}
               {existingSkill.evidence.length === 0 && (
@@ -374,9 +372,7 @@ export default function SkillForm() {
                     disabled={evidenceOptions.length === 0}
                   >
                     <option value="">
-                      {evidenceOptions.length === 0
-                        ? "No items available"
-                        : "Select an item..."}
+                      {evidenceOptions.length === 0 ? "No items available" : "Select an item..."}
                     </option>
                     {evidenceOptions.map((opt) => (
                       <option key={opt.value} value={opt.value}>

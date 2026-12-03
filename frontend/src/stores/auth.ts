@@ -27,11 +27,7 @@ export const useAuthStore = create<AuthState>()(
         isLoading: true,
 
         login: (user: User, accessToken: string) => {
-          set(
-            { user, accessToken, isAuthenticated: true, isLoading: false },
-            false,
-            "auth/login",
-          );
+          set({ user, accessToken, isAuthenticated: true, isLoading: false }, false, "auth/login");
         },
 
         logout: async () => {

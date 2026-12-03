@@ -16,10 +16,7 @@ import {
   useCreateJobMutation,
   useUpdateJobMutation,
 } from "@/hooks/queries/useJobsQuery";
-import {
-  useCompensationQuery,
-  compensationKeys,
-} from "@/hooks/queries/useCompensationQuery";
+import { useCompensationQuery, compensationKeys } from "@/hooks/queries/useCompensationQuery";
 import { apiClient } from "@/lib/api";
 import { JobCompensationSection } from "./JobCompensationSection";
 import {
@@ -134,9 +131,7 @@ export default function JobForm() {
   // persisted, so a failed entry is surfaced via a toast rather than blocking.
   const syncCompensation = useCallback(
     async (jobId: string) => {
-      const currentIds = new Set(
-        compEntries.filter((e) => e.id).map((e) => e.id as string),
-      );
+      const currentIds = new Set(compEntries.filter((e) => e.id).map((e) => e.id as string));
       const toDelete = originalCompIds.filter((cid) => !currentIds.has(cid));
 
       const ops: Promise<unknown>[] = [];

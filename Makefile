@@ -1,4 +1,9 @@
-.PHONY: dev-db build test lint clean up down
+.PHONY: dev-db build test lint clean up down seed-testuser
+
+# Creates one verified test user with a large career history on the running
+# local API. Pass options with ARGS, e.g. make seed-testuser ARGS="-scale huge".
+seed-testuser:
+	cd backend && go run ./cmd/seed-testuser $(ARGS)
 
 dev-db:
 	docker compose -f docker-compose.dev.yml up -d

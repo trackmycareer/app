@@ -3,13 +3,7 @@ import type { DragEvent, ChangeEvent } from "react";
 import { Topbar } from "@/components/Topbar";
 import { Button } from "@/components/Button";
 import { Select } from "@/components/Select";
-import {
-  UploadIcon,
-  FileTextIcon,
-  DownloadIcon,
-  SpinnerIcon,
-  CloseIcon,
-} from "@/components/icons";
+import { UploadIcon, FileTextIcon, DownloadIcon, SpinnerIcon, CloseIcon } from "@/components/icons";
 import { Modal } from "@/components/Modal";
 import { apiClient } from "@/lib/api";
 import { toast } from "sonner";
@@ -90,9 +84,7 @@ export default function ImportPage() {
   const validateFile = useCallback((f: File): boolean => {
     const ext = `.${f.name.toLowerCase().split(".").pop()}`;
     if (!ACCEPTED_EXTENSIONS.includes(ext) && !ACCEPTED_MIME_TYPES.includes(f.type)) {
-      setError(
-        `Unsupported file type. Please upload a ZIP, JSON, CSV, PDF, or DOCX file.`
-      );
+      setError(`Unsupported file type. Please upload a ZIP, JSON, CSV, PDF, or DOCX file.`);
       return false;
     }
     if (f.size > 50 * 1024 * 1024) {
@@ -246,8 +238,8 @@ export default function ImportPage() {
                 >
                   LinkedIn data export
                 </button>
-                , JSON Resume, CSV file, or document (PDF, DOCX) to populate your career profile.
-                We will extract your positions, education, volunteering, certifications, skills,
+                , JSON Resume, CSV file, or document (PDF, DOCX) to populate your career profile. We
+                will extract your positions, education, volunteering, certifications, skills,
                 projects, publications, organisations, recommendations, endorsements, and LinkedIn
                 Learning courses automatically.
               </p>
@@ -259,32 +251,40 @@ export default function ImportPage() {
               >
                 <ol className="list-inside list-decimal space-y-3 text-sm text-[var(--text-secondary)]">
                   <li>
-                    Open LinkedIn and click your <strong className="text-[var(--text-primary)]">profile picture</strong> in the top right corner.
+                    Open LinkedIn and click your{" "}
+                    <strong className="text-[var(--text-primary)]">profile picture</strong> in the
+                    top right corner.
                   </li>
                   <li>
-                    Select <strong className="text-[var(--text-primary)]">Settings &amp; Privacy</strong>.
+                    Select{" "}
+                    <strong className="text-[var(--text-primary)]">Settings &amp; Privacy</strong>.
                   </li>
                   <li>
-                    Go to <strong className="text-[var(--text-primary)]">Data privacy</strong> in the left sidebar.
+                    Go to <strong className="text-[var(--text-primary)]">Data privacy</strong> in
+                    the left sidebar.
                   </li>
                   <li>
                     Under "How LinkedIn uses your data", click{" "}
                     <strong className="text-[var(--text-primary)]">Download your data</strong>.
                   </li>
                   <li>
-                    Select <strong className="text-[var(--text-primary)]">Download larger data archive</strong> to
-                    ensure your positions, certifications, and skills are included. Alternatively,
-                    choose <strong className="text-[var(--text-primary)]">"Want something in particular?"</strong> and
-                    tick <strong className="text-[var(--text-primary)]">Profile</strong> (and any
-                    other categories you see that relate to your career history).
+                    Select{" "}
+                    <strong className="text-[var(--text-primary)]">
+                      Download larger data archive
+                    </strong>{" "}
+                    to ensure your positions, certifications, and skills are included.
+                    Alternatively, choose{" "}
+                    <strong className="text-[var(--text-primary)]">
+                      "Want something in particular?"
+                    </strong>{" "}
+                    and tick <strong className="text-[var(--text-primary)]">Profile</strong> (and
+                    any other categories you see that relate to your career history).
                   </li>
                   <li>
                     Click <strong className="text-[var(--text-primary)]">Request archive</strong>.
                     LinkedIn will email you when the file is ready (usually within a few minutes).
                   </li>
-                  <li>
-                    Download the ZIP file from the email link, then upload it here.
-                  </li>
+                  <li>Download the ZIP file from the email link, then upload it here.</li>
                 </ol>
                 <p className="mt-4 text-xs text-[var(--text-tertiary)]">
                   We extract positions, education, volunteering, certifications, skills, projects,
@@ -345,9 +345,7 @@ export default function ImportPage() {
                       width={32}
                       height={32}
                       className={
-                        dragOver
-                          ? "text-[var(--accent-default)]"
-                          : "text-[var(--text-tertiary)]"
+                        dragOver ? "text-[var(--accent-default)]" : "text-[var(--text-tertiary)]"
                       }
                       aria-hidden="true"
                     />

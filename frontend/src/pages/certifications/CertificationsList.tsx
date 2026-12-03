@@ -6,10 +6,7 @@ import { TextInput } from "@/components/TextInput";
 import { Select } from "@/components/Select";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { SpinnerIcon, AwardIcon, ExternalLinkIcon } from "@/components/icons";
-import {
-  useCertsQuery,
-  useDeleteCertMutation,
-} from "@/hooks/queries/useCertsQuery";
+import { useCertsQuery, useDeleteCertMutation } from "@/hooks/queries/useCertsQuery";
 import { StatusBadge, STATUS_OPTIONS } from "./components/StatusBadge";
 import { ProgressBar } from "./components/ProgressBar";
 import type { CertListParams } from "@/hooks/queries/useCertsQuery";
@@ -98,10 +95,7 @@ export default function CertificationsList() {
               ))}
             </Select>
           </div>
-          <Button
-            size="sm"
-            onClick={() => navigate("/certifications/new")}
-          >
+          <Button size="sm" onClick={() => navigate("/certifications/new")}>
             Add certification
           </Button>
         </section>
@@ -109,10 +103,7 @@ export default function CertificationsList() {
         {/* Certifications list */}
         <section aria-label="Your certifications">
           {isLoading && (
-            <div
-              className="flex items-center justify-center py-16"
-              role="status"
-            >
+            <div className="flex items-center justify-center py-16" role="status">
               <SpinnerIcon
                 width={28}
                 height={28}
@@ -146,8 +137,8 @@ export default function CertificationsList() {
                 No certifications tracked yet
               </h2>
               <p className="mb-4 text-sm text-[var(--text-secondary)]">
-                Certifications don&apos;t just prove skills, they prove commitment.
-                Track your first one.
+                Certifications don&apos;t just prove skills, they prove commitment. Track your first
+                one.
               </p>
               <Button onClick={() => navigate("/certifications/new")}>
                 Add your first certification
@@ -170,25 +161,20 @@ export default function CertificationsList() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="mb-1 flex flex-wrap items-center gap-2">
-                        <h3 className="font-medium text-[var(--text-primary)]">
-                          {cert.name}
-                        </h3>
+                        <h3 className="font-medium text-[var(--text-primary)]">{cert.name}</h3>
                         <StatusBadge status={cert.status} />
-                        {cert.status === "passed" &&
-                          isExpiringSoon(cert.expiry_date) && (
-                            <span
-                              className="inline-flex items-center rounded-full
+                        {cert.status === "passed" && isExpiringSoon(cert.expiry_date) && (
+                          <span
+                            className="inline-flex items-center rounded-full
                                 bg-[var(--color-warning)]/10 px-2 py-0.5 text-xs
                                 font-medium text-[var(--color-warning)]"
-                              title="Expiring within 90 days"
-                            >
-                              Expiring soon
-                            </span>
-                          )}
+                            title="Expiring within 90 days"
+                          >
+                            Expiring soon
+                          </span>
+                        )}
                       </div>
-                      <p className="mb-2 text-sm text-[var(--text-secondary)]">
-                        {cert.provider}
-                      </p>
+                      <p className="mb-2 text-sm text-[var(--text-secondary)]">{cert.provider}</p>
                       <div className="flex flex-wrap items-center gap-3">
                         {cert.earned_date && (
                           <time
@@ -196,14 +182,11 @@ export default function CertificationsList() {
                             className="text-xs text-[var(--text-tertiary)]"
                           >
                             Earned{" "}
-                            {new Date(cert.earned_date).toLocaleDateString(
-                              "en-GB",
-                              {
-                                day: "numeric",
-                                month: "short",
-                                year: "numeric",
-                              }
-                            )}
+                            {new Date(cert.earned_date).toLocaleDateString("en-GB", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            })}
                           </time>
                         )}
                         {cert.expiry_date && (
@@ -212,14 +195,11 @@ export default function CertificationsList() {
                             className="text-xs text-[var(--text-tertiary)]"
                           >
                             Expires{" "}
-                            {new Date(cert.expiry_date).toLocaleDateString(
-                              "en-GB",
-                              {
-                                day: "numeric",
-                                month: "short",
-                                year: "numeric",
-                              }
-                            )}
+                            {new Date(cert.expiry_date).toLocaleDateString("en-GB", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            })}
                           </time>
                         )}
                         {cert.status === "studying" && (
@@ -253,9 +233,7 @@ export default function CertificationsList() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() =>
-                          navigate(`/certifications/${cert.id}/edit`)
-                        }
+                        onClick={() => navigate(`/certifications/${cert.id}/edit`)}
                         aria-label={`Edit ${cert.name}`}
                       >
                         Edit
@@ -276,38 +254,29 @@ export default function CertificationsList() {
           )}
 
           {/* Pagination */}
-          {!isLoading &&
-            !isError &&
-            certs.length > 0 &&
-            (hasPrevious || hasMore) && (
-              <nav
-                aria-label="Pagination"
-                className="flex items-center justify-between pt-4"
+          {!isLoading && !isError && certs.length > 0 && (hasPrevious || hasMore) && (
+            <nav aria-label="Pagination" className="flex items-center justify-between pt-4">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+                disabled={!hasPrevious}
               >
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() =>
-                    setOffset(Math.max(0, offset - PAGE_SIZE))
-                  }
-                  disabled={!hasPrevious}
-                >
-                  Previous
-                </Button>
-                <span className="text-xs text-[var(--text-tertiary)]">
-                  Showing {offset + 1} to{" "}
-                  {Math.min(offset + PAGE_SIZE, total)} of {total}
-                </span>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setOffset(offset + PAGE_SIZE)}
-                  disabled={!hasMore}
-                >
-                  Next
-                </Button>
-              </nav>
-            )}
+                Previous
+              </Button>
+              <span className="text-xs text-[var(--text-tertiary)]">
+                Showing {offset + 1} to {Math.min(offset + PAGE_SIZE, total)} of {total}
+              </span>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setOffset(offset + PAGE_SIZE)}
+                disabled={!hasMore}
+              >
+                Next
+              </Button>
+            </nav>
+          )}
         </section>
       </div>
 

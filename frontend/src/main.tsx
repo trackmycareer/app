@@ -22,6 +22,7 @@ function ThemeAwareToaster() {
 
   return (
     <Toaster
+      className="print:hidden"
       position="top-right"
       theme={resolvedTheme}
       toastOptions={{

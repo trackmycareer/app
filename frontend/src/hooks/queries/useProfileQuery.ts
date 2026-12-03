@@ -13,8 +13,7 @@ export const profileKeys = {
 export function useProfileSettings() {
   return useQuery({
     queryKey: profileKeys.settings(),
-    queryFn: () =>
-      apiClient.profile.getSettings().then((res) => res.data.data),
+    queryFn: () => apiClient.profile.getSettings().then((res) => res.data.data),
   });
 }
 
@@ -37,8 +36,7 @@ export function useUpdateProfileMutation() {
 export function usePublicProfile(username: string) {
   return useQuery({
     queryKey: profileKeys.public(username),
-    queryFn: () =>
-      apiClient.profile.getPublic(username).then((res) => res.data.data),
+    queryFn: () => apiClient.profile.getPublic(username).then((res) => res.data.data),
     enabled: !!username,
     retry: false,
   });

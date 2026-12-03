@@ -21,9 +21,7 @@ export function LevelBar({ level, levelTitle, totalPoints, nextLevelAt }: LevelB
           >
             {level}
           </span>
-          <span className="text-sm font-semibold text-[var(--text-primary)]">
-            {levelTitle}
-          </span>
+          <span className="text-sm font-semibold text-[var(--text-primary)]">{levelTitle}</span>
         </div>
         <span className="text-xs text-[var(--text-tertiary)]">
           {totalPoints} / {nextLevelAt} pts

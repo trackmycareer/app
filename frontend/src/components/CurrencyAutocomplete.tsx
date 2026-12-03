@@ -86,12 +86,12 @@ export function CurrencyAutocomplete({ value, ...props }: CurrencyAutocompletePr
 
   const groups = useMemo((): AutocompleteGroup[] => {
     const query = debouncedQuery.toLowerCase();
-    const matches = (query
-      ? currencies.filter(
-          (c) =>
-            c.code.toLowerCase().includes(query) || c.name.toLowerCase().includes(query),
-        )
-      : currencies
+    const matches = (
+      query
+        ? currencies.filter(
+            (c) => c.code.toLowerCase().includes(query) || c.name.toLowerCase().includes(query),
+          )
+        : currencies
     )
       .slice(0, 15)
       .map((c) => ({

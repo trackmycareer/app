@@ -50,9 +50,7 @@ export function PasswordConfirmModal({
   return (
     <Modal open={open} onClose={handleClose} title={title}>
       <form onSubmit={handleSubmit} className="space-y-4">
-        {description && (
-          <p className="text-sm text-[var(--text-secondary)]">{description}</p>
-        )}
+        {description && <p className="text-sm text-[var(--text-secondary)]">{description}</p>}
 
         {displayError && (
           <p className="text-sm text-[var(--color-error)]" role="alert">

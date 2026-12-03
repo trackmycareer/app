@@ -14,6 +14,8 @@ import {
   useUpdateCompensationMutation,
 } from "@/hooks/queries/useCompensationQuery";
 import { majorToMinor, minorToMajor, PAY_BASIS_OPTIONS } from "@/lib/money";
+import { AMOUNTS_HINTS } from "@/lib/annualise";
+import type { PayBasis } from "@/types";
 
 function todayISO(): string {
   return new Date().toISOString().slice(0, 10);
@@ -110,7 +112,13 @@ export default function CompensationForm() {
         setAmountError("");
       }
 
-      if (hasError || baseMinor === null || bonusMinor === null || equityMinor === null || otherMinor === null) {
+      if (
+        hasError ||
+        baseMinor === null ||
+        bonusMinor === null ||
+        equityMinor === null ||
+        otherMinor === null
+      ) {
         return;
       }
 
@@ -129,7 +137,10 @@ export default function CompensationForm() {
       };
 
       if (isEditing && id) {
-        updateMutation.mutate({ id, data: payload }, { onSuccess: () => navigate("/compensation") });
+        updateMutation.mutate(
+          { id, data: payload },
+          { onSuccess: () => navigate("/compensation") },
+        );
       } else {
         createMutation.mutate(payload, { onSuccess: () => navigate("/compensation") });
       }
@@ -153,6 +164,11 @@ export default function CompensationForm() {
   );
 
   const isPending = createMutation.isPending || updateMutation.isPending;
+  const amountsHint = AMOUNTS_HINTS[payBasis as PayBasis];
+  const amountsDescribedBy =
+    [amountsHint ? "comp-amounts-hint" : null, amountError ? "comp-amounts-error" : null]
+      .filter(Boolean)
+      .join(" ") || undefined;
 
   if (isEditing && isLoadingEntry) {
     return (
@@ -183,8 +199,8 @@ export default function CompensationForm() {
               Add a role first
             </h2>
             <p className="mb-4 text-sm text-[var(--text-secondary)]">
-              Compensation is recorded against a role on your timeline. Add a role, then come back to
-              log its pay.
+              Compensation is recorded against a role on your timeline. Add a role, then come back
+              to log its pay.
             </p>
             <Link
               to="/jobs/new"
@@ -229,7 +245,11 @@ export default function CompensationForm() {
                 error={dateError}
                 required
               />
-              <Select label="Pay basis" value={payBasis} onChange={(e) => setPayBasis(e.target.value)}>
+              <Select
+                label="Pay basis"
+                value={payBasis}
+                onChange={(e) => setPayBasis(e.target.value)}
+              >
                 {PAY_BASIS_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
@@ -249,8 +269,17 @@ export default function CompensationForm() {
               <legend className="text-sm font-medium text-[var(--text-secondary)]">
                 Amounts ({currency})
               </legend>
+              {amountsHint && (
+                <p id="comp-amounts-hint" className="text-xs text-[var(--text-secondary)]">
+                  {amountsHint}
+                </p>
+              )}
               {amountError && (
-                <p id="comp-amounts-error" className="text-xs text-[var(--color-error)]" role="alert">
+                <p
+                  id="comp-amounts-error"
+                  className="text-xs text-[var(--color-error)]"
+                  role="alert"
+                >
                   {amountError}
                 </p>
               )}
@@ -264,7 +293,7 @@ export default function CompensationForm() {
                   value={base}
                   onChange={(e) => setBase(e.target.value)}
                   aria-invalid={!!amountError}
-                  aria-describedby={amountError ? "comp-amounts-error" : undefined}
+                  aria-describedby={amountsDescribedBy}
                 />
                 <TextInput
                   label="Bonus"
@@ -275,7 +304,7 @@ export default function CompensationForm() {
                   value={bonus}
                   onChange={(e) => setBonus(e.target.value)}
                   aria-invalid={!!amountError}
-                  aria-describedby={amountError ? "comp-amounts-error" : undefined}
+                  aria-describedby={amountsDescribedBy}
                 />
                 <TextInput
                   label="Equity (annualised)"
@@ -286,7 +315,7 @@ export default function CompensationForm() {
                   value={equity}
                   onChange={(e) => setEquity(e.target.value)}
                   aria-invalid={!!amountError}
-                  aria-describedby={amountError ? "comp-amounts-error" : undefined}
+                  aria-describedby={amountsDescribedBy}
                 />
                 <TextInput
                   label="Other"
@@ -297,7 +326,7 @@ export default function CompensationForm() {
                   value={other}
                   onChange={(e) => setOther(e.target.value)}
                   aria-invalid={!!amountError}
-                  aria-describedby={amountError ? "comp-amounts-error" : undefined}
+                  aria-describedby={amountsDescribedBy}
                 />
               </div>
             </fieldset>

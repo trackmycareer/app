@@ -2,8 +2,11 @@ import { CurrencyAutocomplete } from "@/components/CurrencyAutocomplete";
 import { Select } from "@/components/Select";
 import { TextInput } from "@/components/TextInput";
 import { Button } from "@/components/Button";
-import { PAY_BASIS_OPTIONS } from "@/lib/money";
-import { emptyDraft } from "@/lib/compensationDraft";
+import { PAY_BASIS_OPTIONS, formatMoney } from "@/lib/money";
+import { emptyDraft, parseDraftAmounts } from "@/lib/compensationDraft";
+import { AMOUNTS_HINTS, PAY_BASIS_UNITS, annualTotalMinor } from "@/lib/annualise";
+import { useWorkingTimeQuery } from "@/hooks/queries/useWorkingTimeQuery";
+import type { WorkingTime } from "@/types";
 import type { CompensationDraft } from "@/lib/compensationDraft";
 
 interface JobCompensationSectionProps {
@@ -22,11 +25,34 @@ function rowRemoveId(key: string): string {
   return `job-comp-${key}-remove`;
 }
 
+// "About £X a year" for a monthly, weekly, daily or hourly row, using the same maths as
+// the compensation chart. Null when the row does not apply or does not parse.
+function aboutYearly(draft: CompensationDraft, wt: WorkingTime | undefined): string | null {
+  if (!wt || !PAY_BASIS_UNITS[draft.payBasis] || draft.base.trim() === "") return null;
+  const amounts = parseDraftAmounts(draft);
+  if (!amounts) return null;
+  const annual = annualTotalMinor(
+    {
+      id: draft.key,
+      job_id: "",
+      effective_date: draft.effectiveDate,
+      currency: draft.currency,
+      pay_basis: draft.payBasis,
+      amounts,
+      created_at: "",
+      updated_at: "",
+    },
+    wt,
+  );
+  return annual === null ? null : `About ${formatMoney(annual, draft.currency)} a year`;
+}
+
 export function JobCompensationSection({
   entries,
   onChange,
   errorKeys = [],
 }: JobCompensationSectionProps) {
+  const { workingTime } = useWorkingTimeQuery();
   const update = (key: string, patch: Partial<CompensationDraft>) =>
     onChange(entries.map((e) => (e.key === key ? { ...e, ...patch } : e)));
 
@@ -78,9 +104,16 @@ export function JobCompensationSection({
           {entries.map((entry, index) => {
             const hasError = errorKeys.includes(entry.key);
             const errorId = `job-comp-${entry.key}-error`;
-            const amountAria = hasError
-              ? { "aria-invalid": true, "aria-describedby": errorId }
-              : {};
+            const hintId = `job-comp-${entry.key}-hint`;
+            const hint = AMOUNTS_HINTS[entry.payBasis];
+            const about = aboutYearly(entry, workingTime);
+            const describedBy =
+              [hint ? hintId : null, hasError ? errorId : null].filter(Boolean).join(" ") ||
+              undefined;
+            const amountAria = {
+              "aria-invalid": hasError || undefined,
+              "aria-describedby": describedBy,
+            };
             return (
               <li key={entry.key}>
                 <fieldset
@@ -164,6 +197,19 @@ export function JobCompensationSection({
                       {...amountAria}
                     />
                   </div>
+
+                  {(hint || about) && (
+                    <div className="mt-2">
+                      {about && (
+                        <p className="text-sm text-[var(--text-secondary)] tabular-nums">{about}</p>
+                      )}
+                      {hint && (
+                        <p id={hintId} className="text-xs text-[var(--text-secondary)]">
+                          {hint}
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   {hasError && (
                     <p id={errorId} className="mt-2 text-xs text-[var(--color-error)]" role="alert">

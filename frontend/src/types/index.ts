@@ -134,6 +134,14 @@ export interface Job {
   updated_at: string;
 }
 
+// Per user working time used to turn day, hour and week rates into yearly
+// figures. hours_per_year may have one decimal place (e.g. 1462.5).
+export interface WorkingTime {
+  days_per_year: number;
+  hours_per_year: number;
+  weeks_per_year: number;
+}
+
 export type PayBasis = "annual" | "monthly" | "weekly" | "daily" | "hourly" | "one_off";
 
 // Amounts are integers in minor units (for example pennies), matching the
@@ -461,4 +469,210 @@ export interface NotificationPreferences {
   remind_7: boolean;
   channel_email: boolean;
   channel_in_app: boolean;
+}
+
+// Review packets. Shapes follow docs/superpowers/specs/2026-11-09-review-packet-api-contract.md.
+
+export type PacketTemplate = "brag_doc" | "by_tag" | "chronological";
+
+export type PeriodPreset = "current_job" | "last_quarter" | "last_6_months" | "custom";
+
+export type PacketSourceType = "win" | "certification" | "skill";
+
+export type CertificationStatus = Certification["status"];
+
+export interface PacketDocumentItem {
+  id: string;
+  title: string;
+  description: string | null;
+  occurred_on: string;
+  category: string;
+  tags: string[];
+  note: string | null;
+}
+
+export interface PacketDocumentSection {
+  key: string;
+  title: string;
+  items: PacketDocumentItem[];
+}
+
+export interface PacketDocumentCertification {
+  id: string;
+  name: string;
+  provider: string;
+  status: CertificationStatus;
+  earned_date: string | null;
+}
+
+export interface PacketDocumentSkill {
+  id: string;
+  name: string;
+  evidence: string[];
+}
+
+export interface PacketDocument {
+  title: string;
+  sender_name: string;
+  period_start: string;
+  period_end: string;
+  template: PacketTemplate;
+  intro: string;
+  goals: string;
+  updated_on: string | null;
+  highlights: PacketDocumentItem[];
+  sections: PacketDocumentSection[];
+  certifications: PacketDocumentCertification[];
+  skills: PacketDocumentSkill[];
+}
+
+export interface PacketLinkCounts {
+  active: number;
+  expired: number;
+  revoked: number;
+}
+
+export interface PacketDrift {
+  edited: number;
+  added: number;
+  deleted: number;
+}
+
+export interface PacketSummary {
+  id: string;
+  title: string;
+  period_start: string;
+  period_end: string;
+  period_preset: PeriodPreset;
+  template: PacketTemplate;
+  item_count: number;
+  created_at: string;
+  updated_at: string;
+  content_updated_at: string | null;
+  links: PacketLinkCounts;
+  any_active_opened: boolean;
+  drift_count: number;
+}
+
+export interface PacketWinContent {
+  title: string;
+  description: string | null;
+  occurred_on: string;
+  category: string;
+  tags: { id: string; name: string }[];
+}
+
+export interface PacketCertificationContent {
+  name: string;
+  provider: string;
+  status: CertificationStatus;
+  earned_date: string | null;
+}
+
+export interface PacketEvidenceRef {
+  source_type: "win" | "certification";
+  source_id: string;
+}
+
+export interface PacketSkillContent {
+  name: string;
+  evidence: PacketEvidenceRef[];
+}
+
+export type PacketSourceStatus = "current" | "edited" | "deleted";
+
+interface PacketItemBase {
+  source_id: string;
+  included: boolean;
+  highlight_rank: number | null;
+  note: string | null;
+  source_status: PacketSourceStatus;
+}
+
+export type PacketItem =
+  | (PacketItemBase & { source_type: "win"; win: PacketWinContent })
+  | (PacketItemBase & { source_type: "certification"; certification: PacketCertificationContent })
+  | (PacketItemBase & { source_type: "skill"; skill: PacketSkillContent });
+
+export interface PacketDetail extends PacketSummary {
+  intro: string;
+  goals: string;
+  tag_section_ids: string[];
+  document: PacketDocument;
+  items: PacketItem[];
+  drift: PacketDrift;
+}
+
+export interface PacketWriteItem {
+  source_type: PacketSourceType;
+  source_id: string;
+  included: boolean;
+  highlight_rank: number | null;
+  note: string | null;
+}
+
+export interface PacketWrite {
+  title: string;
+  period_preset: PeriodPreset;
+  period_start: string;
+  period_end: string;
+  template: PacketTemplate;
+  tag_section_ids: string[];
+  intro: string;
+  goals: string;
+  refresh_content: boolean;
+  items: PacketWriteItem[];
+}
+
+export interface PacketSourceWin {
+  id: string;
+  title: string;
+  description: string | null;
+  occurred_on: string;
+  category: string;
+  tags: Tag[];
+}
+
+export interface PacketSourceCertification extends PacketCertificationContent {
+  id: string;
+}
+
+export interface PacketSourceSkill {
+  id: string;
+  name: string;
+  evidence: PacketEvidenceRef[];
+}
+
+export interface PacketSource {
+  wins: PacketSourceWin[];
+  certifications: PacketSourceCertification[];
+  skills: PacketSourceSkill[];
+  counts: { wins: number; certifications: number; skills: number };
+  latest_win_before: string | null;
+}
+
+export type ShareLinkStatus = "active" | "expired" | "revoked";
+
+export type ShareLinkExpiryDays = 7 | 30 | 90;
+
+export interface ShareLink {
+  id: string;
+  label: string;
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  first_opened_at: string | null;
+  last_opened_at: string | null;
+  open_count: number;
+  status: ShareLinkStatus;
+}
+
+export interface CreatedShareLink {
+  link: ShareLink;
+  url: string;
+}
+
+export interface SharedPacket {
+  document: PacketDocument;
+  expires_at: string;
 }

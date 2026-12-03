@@ -1,6 +1,6 @@
 import { useState, useCallback } from "react";
 import type { FormEvent } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { Topbar } from "@/components/Topbar";
 import { Button } from "@/components/Button";
 import { TextInput } from "@/components/TextInput";
@@ -8,7 +8,7 @@ import { Select } from "@/components/Select";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { CategoryBadge, CATEGORY_OPTIONS } from "@/components/CategoryBadge";
 import { TagBadge } from "@/components/TagBadge";
-import { SpinnerIcon, TrophyIcon } from "@/components/icons";
+import { FileTextIcon, SpinnerIcon, TrophyIcon } from "@/components/icons";
 import {
   useWinsQuery,
   useCreateWinMutation,
@@ -106,21 +106,15 @@ export default function WinsList() {
     });
   }, [deleteTarget, deleteMutation]);
 
-  const handleSearchChange = useCallback(
-    (value: string) => {
-      setSearch(value);
-      setOffset(0);
-    },
-    [],
-  );
+  const handleSearchChange = useCallback((value: string) => {
+    setSearch(value);
+    setOffset(0);
+  }, []);
 
-  const handleFilterCategoryChange = useCallback(
-    (value: string) => {
-      setFilterCategory(value);
-      setOffset(0);
-    },
-    [],
-  );
+  const handleFilterCategoryChange = useCallback((value: string) => {
+    setFilterCategory(value);
+    setOffset(0);
+  }, []);
 
   const hasMore = offset + PAGE_SIZE < total;
   const hasPrevious = offset > 0;
@@ -210,9 +204,7 @@ export default function WinsList() {
                           style={{
                             backgroundColor: tag.colour + "20",
                             color: tag.colour,
-                            ...(selectedTagIds.includes(tag.id)
-                              ? { ringColor: tag.colour }
-                              : {}),
+                            ...(selectedTagIds.includes(tag.id) ? { ringColor: tag.colour } : {}),
                           }}
                           aria-pressed={selectedTagIds.includes(tag.id)}
                         >
@@ -242,7 +234,10 @@ export default function WinsList() {
         </section>
 
         {/* Filters */}
-        <section aria-label="Filter wins" className="flex flex-col gap-3 sm:flex-row">
+        <section
+          aria-label="Filter wins"
+          className="flex flex-col gap-3 sm:flex-row sm:items-center"
+        >
           <div className="flex-1">
             <TextInput
               placeholder="Search wins..."
@@ -265,6 +260,16 @@ export default function WinsList() {
               ))}
             </Select>
           </div>
+          <Link
+            to="/packets/new"
+            className="hidden shrink-0 items-center gap-1.5 rounded-[var(--radius-md)] px-3 py-1.5 text-sm
+              font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)]
+              hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2
+              focus-visible:ring-[var(--accent-default)] sm:inline-flex"
+          >
+            <FileTextIcon width={16} height={16} aria-hidden="true" />
+            Build a review packet
+          </Link>
         </section>
 
         {/* Wins list */}
@@ -322,9 +327,7 @@ export default function WinsList() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="mb-1 flex flex-wrap items-center gap-2">
-                        <h3 className="font-medium text-[var(--text-primary)]">
-                          {win.title}
-                        </h3>
+                        <h3 className="font-medium text-[var(--text-primary)]">{win.title}</h3>
                         <CategoryBadge category={win.category} />
                       </div>
                       {win.description && (
@@ -345,10 +348,7 @@ export default function WinsList() {
                         </time>
                         {win.tags.length > 0 && (
                           <>
-                            <span
-                              className="text-[var(--text-tertiary)]"
-                              aria-hidden="true"
-                            >
+                            <span className="text-[var(--text-tertiary)]" aria-hidden="true">
                               &middot;
                             </span>
                             {win.tags.map((tag) => (

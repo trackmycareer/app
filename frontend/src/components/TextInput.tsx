@@ -4,13 +4,30 @@ import type { InputHTMLAttributes } from "react";
 interface TextInputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string;
   error?: string;
+  hint?: string;
 }
 
 export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(
-  ({ label, error, className, id: externalId, ...props }, ref) => {
+  (
+    {
+      label,
+      error,
+      hint,
+      className,
+      id: externalId,
+      "aria-describedby": externalDescribedBy,
+      ...props
+    },
+    ref,
+  ) => {
     const generatedId = useId();
     const id = externalId || generatedId;
     const errorId = `${id}-error`;
+    const hintId = `${id}-hint`;
+    const describedBy =
+      [hint ? hintId : null, error ? errorId : null, externalDescribedBy]
+        .filter(Boolean)
+        .join(" ") || undefined;
 
     return (
       <div className="flex flex-col gap-1.5">
@@ -23,7 +40,7 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(
           ref={ref}
           id={id}
           aria-invalid={!!error}
-          aria-describedby={error ? errorId : undefined}
+          aria-describedby={describedBy}
           className={[
             "w-full rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-3 py-2",
             "text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]",
@@ -40,6 +57,11 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(
             .join(" ")}
           {...props}
         />
+        {hint && (
+          <p id={hintId} className="text-xs text-[var(--text-secondary)]">
+            {hint}
+          </p>
+        )}
         {error && (
           <p id={errorId} className="text-xs text-[var(--color-error)]" role="alert">
             {error}

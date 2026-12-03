@@ -19,8 +19,7 @@ export const STATUS_COLOURS: Record<string, { bg: string; text: string }> = {
 
 export function StatusBadge({ status }: { status: string }) {
   const colours = STATUS_COLOURS[status] ?? STATUS_COLOURS.planning;
-  const label =
-    STATUS_OPTIONS.find((o) => o.value === status)?.label ?? status;
+  const label = STATUS_OPTIONS.find((o) => o.value === status)?.label ?? status;
   return (
     <span
       className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${colours.bg} ${colours.text}`}

@@ -29,9 +29,7 @@ export function JobCard({ job, index, onRemove }: JobCardProps) {
       <div className="min-w-0 flex-1">
         <h4 className="font-semibold text-[var(--text-primary)]">{job.title}</h4>
         <p className="text-sm text-[var(--text-secondary)]">{job.company}</p>
-        {dateRange && (
-          <p className="mt-1 text-xs text-[var(--text-tertiary)]">{dateRange}</p>
-        )}
+        {dateRange && <p className="mt-1 text-xs text-[var(--text-tertiary)]">{dateRange}</p>}
         <div className="mt-2 flex flex-wrap gap-2">
           {job.employment_type && (
             <span

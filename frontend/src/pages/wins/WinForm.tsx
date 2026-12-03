@@ -73,10 +73,7 @@ export default function WinForm() {
       };
 
       if (isEditing && id) {
-        updateMutation.mutate(
-          { id, data: payload },
-          { onSuccess: () => navigate("/wins") },
-        );
+        updateMutation.mutate({ id, data: payload }, { onSuccess: () => navigate("/wins") });
       } else {
         createMutation.mutate(payload, {
           onSuccess: () => navigate("/wins"),
@@ -161,11 +158,7 @@ export default function WinForm() {
               value={occurredOn}
               onChange={(e) => setOccurredOn(e.target.value)}
             />
-            <Select
-              label="Category"
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-            >
+            <Select label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
               {CATEGORY_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
@@ -194,9 +187,7 @@ export default function WinForm() {
                     style={{
                       backgroundColor: tag.colour + "20",
                       color: tag.colour,
-                      ...(selectedTagIds.includes(tag.id)
-                        ? { ringColor: tag.colour }
-                        : {}),
+                      ...(selectedTagIds.includes(tag.id) ? { ringColor: tag.colour } : {}),
                     }}
                     aria-pressed={selectedTagIds.includes(tag.id)}
                   >

@@ -2,7 +2,15 @@ import { useParams } from "react-router";
 import { usePublicProfile } from "@/hooks/queries/useProfileQuery";
 import { LEGAL_URLS } from "@/lib/constants";
 import { BadgeCard } from "@/components/BadgeCard";
-import { SpinnerIcon, BriefcaseIcon, AwardIcon, ZapIcon, TrophyIcon, HeartIcon, ShieldIcon } from "@/components/icons";
+import {
+  SpinnerIcon,
+  BriefcaseIcon,
+  AwardIcon,
+  ZapIcon,
+  TrophyIcon,
+  HeartIcon,
+  ShieldIcon,
+} from "@/components/icons";
 import { ProfileSection } from "./components/ProfileSection";
 import { JobTimeline } from "./components/JobTimeline";
 import { CertificationList } from "./components/CertificationList";
@@ -58,7 +66,9 @@ export default function PublicProfile() {
       <header className="relative border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
         <div
           className="pointer-events-none absolute inset-0"
-          style={{ background: "linear-gradient(135deg, var(--accent-subtle) 0%, transparent 60%)" }}
+          style={{
+            background: "linear-gradient(135deg, var(--accent-subtle) 0%, transparent 60%)",
+          }}
           aria-hidden="true"
         />
         <div className="relative mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:px-8">

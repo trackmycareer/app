@@ -719,11 +719,7 @@ export default function ProfileSettings() {
                 />
               </div>
               <div className="flex justify-end">
-                <Button
-                  type="submit"
-                  size="sm"
-                  loading={createDomainMutation.isPending}
-                >
+                <Button type="submit" size="sm" loading={createDomainMutation.isPending}>
                   Connect domain
                 </Button>
               </div>
@@ -828,7 +824,10 @@ export default function ProfileSettings() {
                   <span className="text-sm font-medium text-[var(--text-primary)]">
                     {customDomain.domain}
                   </span>
-                  <span role="status" className="inline-flex items-center rounded-full bg-green-500/10 px-2 py-0.5 text-xs font-medium text-[var(--color-success)]">
+                  <span
+                    role="status"
+                    className="inline-flex items-center rounded-full bg-green-500/10 px-2 py-0.5 text-xs font-medium text-[var(--color-success)]"
+                  >
                     <span className="sr-only">Domain status: </span>
                     Active
                   </span>

@@ -245,8 +245,13 @@ export default function CustomDomainProfile() {
 
   if (isError || !profile) {
     return (
-      <div role="alert" className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--bg-base)] p-8">
-        <p className="text-6xl font-bold text-[var(--text-tertiary)]" aria-hidden="true">404</p>
+      <div
+        role="alert"
+        className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--bg-base)] p-8"
+      >
+        <p className="text-6xl font-bold text-[var(--text-tertiary)]" aria-hidden="true">
+          404
+        </p>
         <h1 className="text-xl font-semibold text-[var(--text-primary)]">
           This domain is not connected to a profile
         </h1>
@@ -327,7 +332,6 @@ export default function CustomDomainProfile() {
             <RecentWins wins={profile.wins!} />
           </ProfileSection>
         )}
-
       </main>
 
       {/* Footer */}

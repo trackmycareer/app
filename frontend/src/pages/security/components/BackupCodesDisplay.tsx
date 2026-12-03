@@ -83,13 +83,7 @@ export function BackupCodesDisplay({ codes, onDone }: BackupCodesDisplayProps) {
           type="button"
           variant="secondary"
           size="sm"
-          icon={
-            copied ? (
-              <CheckIcon width={14} height={14} />
-            ) : (
-              <CopyIcon width={14} height={14} />
-            )
-          }
+          icon={copied ? <CheckIcon width={14} height={14} /> : <CopyIcon width={14} height={14} />}
           onClick={handleCopyAll}
         >
           {copied ? "Copied" : "Copy all"}

@@ -17,11 +17,7 @@ export const useAwardsStore = create<AwardsState>()(
 
       push: (awards: Award[]) => {
         if (awards.length === 0) return;
-        set(
-          (s) => ({ pending: [...s.pending, ...awards] }),
-          false,
-          "awards/push",
-        );
+        set((s) => ({ pending: [...s.pending, ...awards] }), false, "awards/push");
       },
 
       shift: () => {

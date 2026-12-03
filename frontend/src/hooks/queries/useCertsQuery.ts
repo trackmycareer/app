@@ -31,8 +31,7 @@ export function useCertsQuery(params: CertListParams = {}) {
 export function useCertQuery(id: string) {
   return useQuery({
     queryKey: certKeys.detail(id),
-    queryFn: () =>
-      apiClient.certifications.getById(id).then((res) => res.data.data),
+    queryFn: () => apiClient.certifications.getById(id).then((res) => res.data.data),
     enabled: !!id,
   });
 }
@@ -54,13 +53,7 @@ export function useUpdateCertMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      id,
-      data,
-    }: {
-      id: string;
-      data: Partial<Certification>;
-    }) =>
+    mutationFn: ({ id, data }: { id: string; data: Partial<Certification> }) =>
       apiClient.certifications.update(id, data).then((res) => res.data.data),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: certKeys.lists() });
@@ -77,9 +70,7 @@ export function useUpdateCertStatusMutation() {
 
   return useMutation({
     mutationFn: ({ id, status }: { id: string; status: string }) =>
-      apiClient.certifications
-        .updateStatus(id, status)
-        .then((res) => res.data.data),
+      apiClient.certifications.updateStatus(id, status).then((res) => res.data.data),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: certKeys.lists() });
       queryClient.invalidateQueries({

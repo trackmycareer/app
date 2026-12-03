@@ -4,14 +4,26 @@ import { Topbar } from "@/components/Topbar";
 import { Button } from "@/components/Button";
 import { Select } from "@/components/Select";
 import { ConfirmModal } from "@/components/ConfirmModal";
+import { LiveRegion } from "@/components/LiveRegion";
 import { WalletIcon, SpinnerIcon } from "@/components/icons";
 import {
   useCompensationQuery,
   useDeleteCompensationMutation,
 } from "@/hooks/queries/useCompensationQuery";
 import { useJobsQuery } from "@/hooks/queries/useJobsQuery";
+import { useWorkingTimeQuery } from "@/hooks/queries/useWorkingTimeQuery";
 import { formatMoney, totalMinor, PAY_BASIS_LABELS } from "@/lib/money";
-import type { Compensation } from "@/types";
+import {
+  PAY_BASIS_UNITS,
+  annualTotalMinor,
+  assumptionsNote,
+  buildPaySeries,
+  formatRate,
+  screenReaderSummary,
+  todayT,
+} from "@/lib/annualise";
+import type { Compensation, PayBasis, WorkingTime } from "@/types";
+import { WorkingTimeDialog } from "./WorkingTimeDialog";
 
 // recharts is heavy, so the chart loads as its own chunk only when it is shown.
 const CompensationTrendChart = lazy(() =>
@@ -26,19 +38,42 @@ function formatDate(date: string): string {
   });
 }
 
+// On rate rows only base carries the entry's unit; bonus, equity and other are
+// always yearly amounts.
 function breakdownParts(entry: Compensation): string[] {
-  const { amounts, currency } = entry;
-  const parts: string[] = [`Base ${formatMoney(amounts.base, currency)}`];
-  if (amounts.bonus > 0) parts.push(`Bonus ${formatMoney(amounts.bonus, currency)}`);
-  if (amounts.equity > 0) parts.push(`Equity ${formatMoney(amounts.equity, currency)}`);
-  if (amounts.other > 0) parts.push(`Other ${formatMoney(amounts.other, currency)}`);
+  const { amounts, currency, pay_basis } = entry;
+  const unit = PAY_BASIS_UNITS[pay_basis];
+  const yearly = unit ? " a year" : "";
+  const parts: string[] = [
+    `Base ${formatRate(amounts.base, currency, pay_basis)}${unit ? ` ${unit}` : ""}`,
+  ];
+  if (amounts.bonus > 0) parts.push(`Bonus ${formatMoney(amounts.bonus, currency)}${yearly}`);
+  if (amounts.equity > 0) parts.push(`Equity ${formatMoney(amounts.equity, currency)}${yearly}`);
+  if (amounts.other > 0) parts.push(`Other ${formatMoney(amounts.other, currency)}${yearly}`);
   return parts;
+}
+
+function headline(entry: Compensation): string {
+  if (PAY_BASIS_UNITS[entry.pay_basis]) {
+    return formatRate(entry.amounts.base, entry.currency, entry.pay_basis);
+  }
+  return formatMoney(totalMinor(entry.amounts), entry.currency);
+}
+
+// Shown on monthly, weekly, daily and hourly rows (product decision, 9 Nov 2026).
+function aboutYearly(entry: Compensation, wt: WorkingTime | undefined): string | null {
+  if (!wt || !PAY_BASIS_UNITS[entry.pay_basis]) return null;
+  const annual = annualTotalMinor(entry, wt);
+  return annual === null ? null : `About ${formatMoney(annual, entry.currency)} a year`;
 }
 
 export default function CompensationList() {
   const navigate = useNavigate();
   const { data: entries, isLoading, isError } = useCompensationQuery();
-  const { data: jobs } = useJobsQuery();
+  const { data: jobs, isPending: jobsPending } = useJobsQuery();
+  const { workingTime, loadFailed } = useWorkingTimeQuery();
+  const [assumptionsOpen, setAssumptionsOpen] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
   const deleteMutation = useDeleteCompensationMutation();
   const [deleteTarget, setDeleteTarget] = useState<Compensation | null>(null);
 
@@ -85,23 +120,27 @@ export default function CompensationList() {
     [entries, selectedCurrency],
   );
 
-  // The chart itself is aria-hidden, so describe the trend (date order) in text
-  // for screen-reader users; the list below is grouped by role, not by date.
-  const chartSummary = useMemo(
-    () =>
-      chartEntries
-        .slice()
-        .sort((a, b) => a.effective_date.localeCompare(b.effective_date))
-        .map(
-          (e) =>
-            `${new Date(e.effective_date).toLocaleDateString("en-GB", {
-              month: "short",
-              year: "numeric",
-            })} ${formatMoney(totalMinor(e.amounts), e.currency)}`,
-        )
-        .join(", "),
+  // The chart, its note and the screen reader summary all come from one series so
+  // they cannot drift apart. Nothing is drawn until working time and jobs have
+  // loaded, so the chart never draws with defaults and then redraws.
+  const today = todayT();
+  const ready = !!workingTime && !jobsPending;
+  const series = useMemo(
+    () => (ready ? buildPaySeries(chartEntries, jobs ?? [], workingTime, today) : null),
+    [ready, chartEntries, jobs, workingTime, today],
+  );
+  const bases = useMemo(
+    () => new Set<PayBasis>(chartEntries.map((e) => e.pay_basis)),
     [chartEntries],
   );
+  const summary = useMemo(
+    () =>
+      series && workingTime
+        ? screenReaderSummary(series, bases, workingTime, selectedCurrency, today)
+        : null,
+    [series, bases, workingTime, selectedCurrency, today],
+  );
+  const recurringInCurrency = chartEntries.some((e) => e.pay_basis !== "one_off");
 
   const handleDelete = useCallback(() => {
     if (!deleteTarget) return;
@@ -180,7 +219,7 @@ export default function CompensationList() {
                   id="comp-trend-heading"
                   className="text-sm font-semibold text-[var(--text-primary)]"
                 >
-                  Total compensation over time
+                  Yearly pay over time
                 </h2>
                 {currencies.length > 1 && (
                   <div className="w-32">
@@ -198,14 +237,42 @@ export default function CompensationList() {
                   </div>
                 )}
               </div>
-              <p className="sr-only">
-                Total compensation in {selectedCurrency} by effective date: {chartSummary}.
-              </p>
+              {series && !recurringInCurrency && (
+                <p className="mb-3 text-sm text-[var(--text-secondary)]">
+                  No recurring pay recorded in {selectedCurrency}. One-off payments are shown as
+                  dots along the bottom.
+                </p>
+              )}
+              {summary && (
+                <div className="sr-only">
+                  {summary.map((line) => (
+                    <p key={line}>{line}</p>
+                  ))}
+                </div>
+              )}
               <div aria-hidden="true">
-                <Suspense fallback={<div className="h-[260px]" />}>
-                  <CompensationTrendChart entries={chartEntries} currency={selectedCurrency} />
-                </Suspense>
+                {series ? (
+                  <Suspense fallback={<div className="h-[220px] sm:h-[260px]" />}>
+                    <CompensationTrendChart
+                      series={series}
+                      currency={selectedCurrency}
+                      today={today}
+                    />
+                  </Suspense>
+                ) : (
+                  <div className="h-[220px] sm:h-[260px]" />
+                )}
               </div>
+              {workingTime && (
+                <div className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    {assumptionsNote(bases, workingTime, loadFailed)}
+                  </p>
+                  <Button variant="ghost" size="sm" onClick={() => setAssumptionsOpen(true)}>
+                    Edit assumptions
+                  </Button>
+                </div>
+              )}
             </section>
 
             {/* Entries grouped by role */}
@@ -230,10 +297,12 @@ export default function CompensationList() {
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                               <span className="text-base font-semibold text-[var(--text-primary)]">
-                                {formatMoney(totalMinor(entry.amounts), entry.currency)}
+                                {headline(entry)}
                               </span>
                               <span className="text-xs text-[var(--text-tertiary)]">
-                                {PAY_BASIS_LABELS[entry.pay_basis] ?? entry.pay_basis}
+                                {PAY_BASIS_UNITS[entry.pay_basis] ??
+                                  PAY_BASIS_LABELS[entry.pay_basis] ??
+                                  entry.pay_basis}
                               </span>
                               <time
                                 dateTime={entry.effective_date}
@@ -242,6 +311,11 @@ export default function CompensationList() {
                                 {formatDate(entry.effective_date)}
                               </time>
                             </div>
+                            {aboutYearly(entry, workingTime) && (
+                              <p className="mt-0.5 text-sm text-[var(--text-secondary)] tabular-nums">
+                                {aboutYearly(entry, workingTime)}
+                              </p>
+                            )}
                             <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
                               {breakdownParts(entry).join(" · ")}
                             </p>
@@ -282,6 +356,23 @@ export default function CompensationList() {
           </>
         )}
       </div>
+
+      {assumptionsOpen && workingTime && (
+        <WorkingTimeDialog
+          open
+          onClose={() => setAssumptionsOpen(false)}
+          saved={workingTime}
+          onSaved={() =>
+            // Toggle a trailing space so a second save is announced again.
+            setAnnouncement((m) =>
+              m === "Working time assumptions saved."
+                ? "Working time assumptions saved.\u00a0"
+                : "Working time assumptions saved.",
+            )
+          }
+        />
+      )}
+      <LiveRegion message={announcement} />
 
       <ConfirmModal
         open={!!deleteTarget}

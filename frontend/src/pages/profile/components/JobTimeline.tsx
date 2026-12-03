@@ -12,9 +12,7 @@ function JobMeta({ job }: { job: Job }) {
   if (job.employment_type) parts.push(job.employment_type);
   if (parts.length === 0) return null;
 
-  return (
-    <p className="mt-0.5 text-xs text-[var(--text-tertiary)]">{parts.join(" · ")}</p>
-  );
+  return <p className="mt-0.5 text-xs text-[var(--text-tertiary)]">{parts.join(" · ")}</p>;
 }
 
 function Responsibilities({ text }: { text: string }) {

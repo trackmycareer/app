@@ -6,13 +6,7 @@ import { apiClient } from "@/lib/api";
 import { Button } from "@/components/Button";
 import { TextInput } from "@/components/TextInput";
 import { Modal } from "@/components/Modal";
-import {
-  FingerprintIcon,
-  PlusIcon,
-  PencilIcon,
-  TrashIcon,
-  SpinnerIcon,
-} from "@/components/icons";
+import { FingerprintIcon, PlusIcon, PencilIcon, TrashIcon, SpinnerIcon } from "@/components/icons";
 import {
   usePasskeysQuery,
   useRenamePasskeyMutation,
@@ -320,11 +314,7 @@ export function PasskeyManager() {
 
       {/* Backup codes modal after first passkey */}
       {backupCodes && (
-        <Modal
-          open={true}
-          onClose={() => setBackupCodes(null)}
-          title="Backup codes"
-        >
+        <Modal open={true} onClose={() => setBackupCodes(null)} title="Backup codes">
           <BackupCodesDisplay codes={backupCodes} onDone={() => setBackupCodes(null)} />
         </Modal>
       )}

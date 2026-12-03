@@ -41,8 +41,7 @@ function calculateDuration(startDate: string, endDate: string | null): string {
   const start = new Date(startDate);
   const end = endDate ? new Date(endDate) : new Date();
   const months =
-    (end.getFullYear() - start.getFullYear()) * 12 +
-    (end.getMonth() - start.getMonth());
+    (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth());
   const years = Math.floor(months / 12);
   const remainingMonths = months % 12;
   if (years === 0) return `${remainingMonths} mo`;
@@ -139,9 +138,7 @@ export default function JobsList() {
                     className={[
                       "absolute left-2.5 top-5 h-3 w-3 rounded-full border-2",
                       "border-[var(--bg-surface)]",
-                      !job.end_date
-                        ? "bg-[var(--accent-default)]"
-                        : "bg-[var(--text-tertiary)]",
+                      !job.end_date ? "bg-[var(--accent-default)]" : "bg-[var(--text-tertiary)]",
                     ].join(" ")}
                     aria-hidden="true"
                   />
@@ -167,15 +164,12 @@ export default function JobsList() {
                             className="mb-1.5 inline-block rounded-full bg-[var(--accent-default)]/10
                               px-2 py-0.5 text-xs font-medium text-[var(--accent-default)]"
                           >
-                            {TRANSITION_TYPE_LABELS[job.transition_type] ??
-                              job.transition_type}
+                            {TRANSITION_TYPE_LABELS[job.transition_type] ?? job.transition_type}
                           </span>
                         )}
 
                         {/* Company and title */}
-                        <h3 className="font-semibold text-[var(--text-primary)]">
-                          {job.title}
-                        </h3>
+                        <h3 className="font-semibold text-[var(--text-primary)]">{job.title}</h3>
                         <p className="text-sm font-medium text-[var(--text-secondary)]">
                           {job.company}
                         </p>
@@ -185,10 +179,7 @@ export default function JobsList() {
                           <time className="text-xs text-[var(--text-tertiary)]">
                             {formatDateRange(job.start_date, job.end_date)}
                           </time>
-                          <span
-                            className="text-[var(--text-tertiary)]"
-                            aria-hidden="true"
-                          >
+                          <span className="text-[var(--text-tertiary)]" aria-hidden="true">
                             &middot;
                           </span>
                           <span className="text-xs text-[var(--text-tertiary)]">
@@ -204,8 +195,7 @@ export default function JobsList() {
                               bg-[var(--bg-elevated)] px-2 py-0.5 text-xs font-medium
                               text-[var(--text-secondary)]"
                           >
-                            {EMPLOYMENT_TYPE_LABELS[job.employment_type] ??
-                              job.employment_type}
+                            {EMPLOYMENT_TYPE_LABELS[job.employment_type] ?? job.employment_type}
                           </span>
 
                           {/* Location */}

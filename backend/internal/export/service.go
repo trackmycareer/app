@@ -16,14 +16,15 @@ import (
 
 // ExportData represents the full user data export.
 type ExportData struct {
-	ExportedAt     time.Time     `json:"exported_at"`
-	User           exportUser    `json:"user"`
-	Wins           []exportWin   `json:"wins"`
-	Jobs           []exportJob   `json:"jobs"`
-	Certifications []exportCert  `json:"certifications"`
-	Skills         []exportSkill `json:"skills"`
-	Tags           []exportTag   `json:"tags"`
-	Compensation   []exportComp  `json:"compensation"`
+	ExportedAt     time.Time      `json:"exported_at"`
+	User           exportUser     `json:"user"`
+	Wins           []exportWin    `json:"wins"`
+	Jobs           []exportJob    `json:"jobs"`
+	Certifications []exportCert   `json:"certifications"`
+	Skills         []exportSkill  `json:"skills"`
+	Tags           []exportTag    `json:"tags"`
+	Compensation   []exportComp   `json:"compensation"`
+	ReviewPackets  []exportPacket `json:"review_packets"`
 }
 
 type exportUser struct {
@@ -88,6 +89,44 @@ type exportComp struct {
 	Note          *string    `json:"note,omitempty"`
 }
 
+// exportPacket is a review packet in the JSON export. The intro, goals and
+// per item notes exist nowhere else, so they are exported in full. Document
+// and item content are the stored snapshots, passed through unchanged.
+type exportPacket struct {
+	Title        string             `json:"title"`
+	PeriodPreset string             `json:"period_preset"`
+	PeriodStart  types.Date         `json:"period_start"`
+	PeriodEnd    types.Date         `json:"period_end"`
+	Template     string             `json:"template"`
+	Intro        string             `json:"intro"`
+	Goals        string             `json:"goals"`
+	CreatedAt    time.Time          `json:"created_at"`
+	UpdatedAt    time.Time          `json:"updated_at"`
+	Document     json.RawMessage    `json:"document"`
+	Items        []exportPacketItem `json:"items"`
+	ShareLinks   []exportShareLink  `json:"share_links"`
+}
+
+type exportPacketItem struct {
+	SourceType    string          `json:"source_type"`
+	Included      bool            `json:"included"`
+	HighlightRank *int            `json:"highlight_rank,omitempty"`
+	Note          *string         `json:"note,omitempty"`
+	Content       json.RawMessage `json:"content"`
+}
+
+// exportShareLink deliberately has no token or token hash: a share link's
+// secret is shown once on creation and must never leave the database again.
+type exportShareLink struct {
+	Label         string     `json:"label"`
+	CreatedAt     time.Time  `json:"created_at"`
+	ExpiresAt     time.Time  `json:"expires_at"`
+	RevokedAt     *time.Time `json:"revoked_at,omitempty"`
+	FirstOpenedAt *time.Time `json:"first_opened_at,omitempty"`
+	LastOpenedAt  *time.Time `json:"last_opened_at,omitempty"`
+	OpenCount     int        `json:"open_count"`
+}
+
 // Service provides data export operations.
 type Service struct {
 	pool      *pgxpool.Pool
@@ -103,6 +142,13 @@ func NewService(pool *pgxpool.Pool, encryptor *crypto.Encryptor) *Service {
 
 // ExportJSON fetches all user data and returns it as a structured export.
 func (s *Service) ExportJSON(ctx context.Context, userID uuid.UUID) (ExportData, error) {
+	return s.collect(ctx, userID, false)
+}
+
+// collect gathers the export data. The Markdown export renders neither
+// compensation nor packet documents, items or links, so forMarkdown skips
+// decrypting the former and loads only the packet fields the Markdown shows.
+func (s *Service) collect(ctx context.Context, userID uuid.UUID, forMarkdown bool) (ExportData, error) {
 	data := ExportData{
 		ExportedAt: time.Now().UTC(),
 	}
@@ -273,7 +319,7 @@ func (s *Service) ExportJSON(ctx context.Context, userID uuid.UUID) (ExportData,
 	// and is deliberately never written to the Markdown CV. When no encryptor is
 	// configured the feature is disabled, so the slice stays empty.
 	data.Compensation = []exportComp{}
-	if s.encryptor != nil {
+	if s.encryptor != nil && !forMarkdown {
 		compRows, err := s.pool.Query(ctx,
 			`SELECT j.company, j.title, c.effective_date, c.currency, c.pay_basis, c.encrypted_data, c.nonce
 			FROM compensation c
@@ -312,12 +358,152 @@ func (s *Service) ExportJSON(ctx context.Context, userID uuid.UUID) (ExportData,
 		}
 	}
 
+	if forMarkdown {
+		data.ReviewPackets, err = s.markdownReviewPackets(ctx, userID)
+	} else {
+		data.ReviewPackets, err = s.exportReviewPackets(ctx, userID)
+	}
+	if err != nil {
+		return ExportData{}, err
+	}
+
 	return data, nil
+}
+
+// markdownReviewPackets loads only the packet fields the Markdown export
+// renders, leaving documents, items and share links unread.
+func (s *Service) markdownReviewPackets(ctx context.Context, userID uuid.UUID) ([]exportPacket, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT title, period_start, period_end, template
+		FROM review_packets WHERE user_id = $1
+		ORDER BY updated_at DESC, id`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("fetching review packets for markdown export: %w", err)
+	}
+	defer rows.Close()
+
+	packets := []exportPacket{}
+	for rows.Next() {
+		var p exportPacket
+		if err := rows.Scan(&p.Title, &p.PeriodStart, &p.PeriodEnd, &p.Template); err != nil {
+			return nil, fmt.Errorf("scanning review packet for markdown export: %w", err)
+		}
+		packets = append(packets, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating review packets for markdown export: %w", err)
+	}
+	return packets, nil
+}
+
+// exportReviewPackets loads every review packet for the user with its items
+// and share links, using one query per table and grouping the children in Go.
+// The result is never nil.
+func (s *Service) exportReviewPackets(ctx context.Context, userID uuid.UUID) ([]exportPacket, error) {
+	packets := []exportPacket{}
+
+	packetRows, err := s.pool.Query(ctx,
+		`SELECT id, title, period_preset, period_start, period_end, template, intro, goals,
+			created_at, updated_at, document
+		FROM review_packets WHERE user_id = $1
+		ORDER BY updated_at DESC, id`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("fetching review packets for export: %w", err)
+	}
+	defer packetRows.Close()
+
+	index := make(map[uuid.UUID]int)
+	for packetRows.Next() {
+		var (
+			id       uuid.UUID
+			p        exportPacket
+			document []byte
+		)
+		if err := packetRows.Scan(&id, &p.Title, &p.PeriodPreset, &p.PeriodStart, &p.PeriodEnd,
+			&p.Template, &p.Intro, &p.Goals, &p.CreatedAt, &p.UpdatedAt, &document); err != nil {
+			return nil, fmt.Errorf("scanning review packet: %w", err)
+		}
+		p.Document = json.RawMessage(document)
+		p.Items = []exportPacketItem{}
+		p.ShareLinks = []exportShareLink{}
+		index[id] = len(packets)
+		packets = append(packets, p)
+	}
+	if err := packetRows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating review packets: %w", err)
+	}
+	if len(packets) == 0 {
+		return packets, nil
+	}
+
+	// Excluded items are exported too: their notes are part of the user's
+	// curation and are stored nowhere else. Rows for a packet created or
+	// deleted between these queries are skipped rather than treated as errors.
+	itemRows, err := s.pool.Query(ctx,
+		`SELECT packet_id, source_type, included, highlight_rank, note, content
+		FROM review_packet_items WHERE user_id = $1
+		ORDER BY source_type, highlight_rank NULLS LAST, id`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("fetching review packet items for export: %w", err)
+	}
+	defer itemRows.Close()
+
+	for itemRows.Next() {
+		var (
+			packetID uuid.UUID
+			it       exportPacketItem
+			content  []byte
+		)
+		if err := itemRows.Scan(&packetID, &it.SourceType, &it.Included, &it.HighlightRank,
+			&it.Note, &content); err != nil {
+			return nil, fmt.Errorf("scanning review packet item: %w", err)
+		}
+		i, ok := index[packetID]
+		if !ok {
+			continue
+		}
+		it.Content = json.RawMessage(content)
+		packets[i].Items = append(packets[i].Items, it)
+	}
+	if err := itemRows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating review packet items: %w", err)
+	}
+
+	linkRows, err := s.pool.Query(ctx,
+		`SELECT packet_id, label, created_at, expires_at, revoked_at,
+			first_opened_at, last_opened_at, open_count
+		FROM packet_share_links WHERE user_id = $1
+		ORDER BY created_at DESC, id`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("fetching packet share links for export: %w", err)
+	}
+	defer linkRows.Close()
+
+	for linkRows.Next() {
+		var (
+			packetID uuid.UUID
+			l        exportShareLink
+		)
+		if err := linkRows.Scan(&packetID, &l.Label, &l.CreatedAt, &l.ExpiresAt, &l.RevokedAt,
+			&l.FirstOpenedAt, &l.LastOpenedAt, &l.OpenCount); err != nil {
+			return nil, fmt.Errorf("scanning packet share link: %w", err)
+		}
+		i, ok := index[packetID]
+		if !ok {
+			continue
+		}
+		packets[i].ShareLinks = append(packets[i].ShareLinks, l)
+	}
+	if err := linkRows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating packet share links: %w", err)
+	}
+
+	return packets, nil
 }
 
 // ExportMarkdown fetches all user data and formats it as a Markdown document.
 func (s *Service) ExportMarkdown(ctx context.Context, userID uuid.UUID) (string, error) {
-	data, err := s.ExportJSON(ctx, userID)
+	data, err := s.collect(ctx, userID, true)
 	if err != nil {
 		return "", err
 	}
@@ -407,6 +593,8 @@ func (s *Service) ExportMarkdown(ctx context.Context, userID uuid.UUID) (string,
 		b.WriteString("\n")
 	}
 
+	writeReviewPacketsMarkdown(&b, data.ReviewPackets)
+
 	// Tags
 	if len(data.Tags) > 0 {
 		b.WriteString("## Tags\n\n")
@@ -419,4 +607,20 @@ func (s *Service) ExportMarkdown(ctx context.Context, userID uuid.UUID) (string,
 	}
 
 	return b.String(), nil
+}
+
+// writeReviewPacketsMarkdown lists each review packet by title, period and
+// template only. The Markdown file is the artefact users commonly share, and a
+// packet's intro and goals were written for a manager, so they stay in the
+// JSON export.
+func writeReviewPacketsMarkdown(b *strings.Builder, packets []exportPacket) {
+	if len(packets) == 0 {
+		return
+	}
+	b.WriteString("## Review Packets\n\n")
+	for _, p := range packets {
+		fmt.Fprintf(b, "### %s\n\n", p.Title)
+		fmt.Fprintf(b, "**Period:** %s to %s\n", p.PeriodStart.String(), p.PeriodEnd.String())
+		fmt.Fprintf(b, "**Template:** %s\n\n", p.Template)
+	}
 }
