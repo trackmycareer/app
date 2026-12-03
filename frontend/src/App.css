@@ -29,7 +29,7 @@
 
     --color-success: #4a9e6e;
     --color-warning: #c49232;
-    --color-error: #c4544a;
+    --color-error: #b0473e;
     --color-info: #4a8ec4;
 
     --accent-warm: #c49255;
@@ -38,6 +38,7 @@
 
     --button-primary-bg: #5a7a62;
     --button-primary-text: #ffffff;
+    --button-danger-text: #ffffff;
 
     --sidebar-bg: #f0ebe4;
 
@@ -85,7 +86,7 @@
 
     --color-success: #6dba88;
     --color-warning: #d4a645;
-    --color-error: #d4645a;
+    --color-error: #dc7369;
     --color-info: #5ca0d4;
 
     --accent-warm: #d4a574;
@@ -93,7 +94,8 @@
     --accent-warm-text: #e4c5a4;
 
     --button-primary-bg: #7d9b84;
-    --button-primary-text: #ffffff;
+    --button-primary-text: #1c1917;
+    --button-danger-text: #1c1917;
 
     --sidebar-bg: #1a1715;
 
@@ -111,6 +113,36 @@ body {
   color: var(--text-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Print: Tailwind's print: variant handles visibility and spacing. Only the page
+   margin and the light paper values (also when the screen is in dark mode) need
+   real CSS. */
+@media print {
+  @page {
+    margin: 18mm 16mm;
+  }
+
+  [data-theme="dark"] {
+    --bg-base: #ffffff;
+    --bg-surface: #ffffff;
+    --bg-elevated: #ffffff;
+    --border-subtle: #e0d8ce;
+    --border-default: #e0d8ce;
+    --text-primary: #292524;
+    --text-secondary: #57534e;
+    --text-tertiary: #57534e;
+  }
+
+  :root,
+  [data-theme="light"] {
+    --bg-base: #ffffff;
+    --bg-surface: #ffffff;
+  }
+
+  body {
+    background: #ffffff;
+  }
 }
 
 /* Reduced motion: collapse all animations and transitions for users who prefer it */

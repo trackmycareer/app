@@ -22,9 +22,7 @@ export function useSkillsQuery(params: SkillListParams = {}) {
   return useQuery({
     queryKey: skillKeys.list(params),
     queryFn: () =>
-      apiClient.skills
-        .list(params as Record<string, string>)
-        .then((res) => res.data.data),
+      apiClient.skills.list(params as Record<string, string>).then((res) => res.data.data),
   });
 }
 
@@ -53,13 +51,8 @@ export function useUpdateSkillMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      id,
-      data,
-    }: {
-      id: string;
-      data: Partial<Skill>;
-    }) => apiClient.skills.update(id, data).then((res) => res.data.data),
+    mutationFn: ({ id, data }: { id: string; data: Partial<Skill> }) =>
+      apiClient.skills.update(id, data).then((res) => res.data.data),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: skillKeys.lists() });
       queryClient.invalidateQueries({
@@ -113,13 +106,8 @@ export function useRemoveEvidenceMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      skillId,
-      evidenceId,
-    }: {
-      skillId: string;
-      evidenceId: string;
-    }) => apiClient.skills.removeEvidence(skillId, evidenceId),
+    mutationFn: ({ skillId, evidenceId }: { skillId: string; evidenceId: string }) =>
+      apiClient.skills.removeEvidence(skillId, evidenceId),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: skillKeys.lists() });
       queryClient.invalidateQueries({

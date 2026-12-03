@@ -32,8 +32,7 @@ export default function AdminSettings() {
   }, [data]);
 
   const saveMutation = useMutation({
-    mutationFn: (settings: Record<string, string>) =>
-      apiClient.admin.settings.update({ settings }),
+    mutationFn: (settings: Record<string, string>) => apiClient.admin.settings.update({ settings }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: settingsKeys.all });
       toast.success("Settings saved");
@@ -90,9 +89,7 @@ export default function AdminSettings() {
               className="rounded-[var(--radius-xl)] border border-[var(--border-default)]
                 bg-[var(--bg-surface)] p-5"
             >
-              <h2 className="mb-4 text-base font-semibold text-[var(--text-primary)]">
-                General
-              </h2>
+              <h2 className="mb-4 text-base font-semibold text-[var(--text-primary)]">General</h2>
               <div className="space-y-5">
                 {/* Instance name */}
                 <div>
@@ -145,11 +142,7 @@ export default function AdminSettings() {
 
             {/* Save button */}
             <div className="flex justify-end">
-              <Button
-                onClick={handleSave}
-                loading={saveMutation.isPending}
-                disabled={!isDirty}
-              >
+              <Button onClick={handleSave} loading={saveMutation.isPending} disabled={!isDirty}>
                 Save settings
               </Button>
             </div>

@@ -1,5 +1,12 @@
 import { useState, useCallback } from "react";
-import type { ImportPreview, ImportResult, JobPreview, CertPreview, SkillPreview, WinPreview } from "@/types";
+import type {
+  ImportPreview,
+  ImportResult,
+  JobPreview,
+  CertPreview,
+  SkillPreview,
+  WinPreview,
+} from "@/types";
 import { Button } from "@/components/Button";
 import { TextInput } from "@/components/TextInput";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
@@ -25,7 +32,13 @@ interface ImportReviewProps {
   result: ImportResult | null;
 }
 
-export function ImportReview({ preview, onConfirm, onCancel, confirming, result }: ImportReviewProps) {
+export function ImportReview({
+  preview,
+  onConfirm,
+  onCancel,
+  confirming,
+  result,
+}: ImportReviewProps) {
   const [jobs, setJobs] = useState<JobPreview[]>(preview.jobs);
   const [certs, setCerts] = useState<CertPreview[]>(preview.certifications);
   const [skills, setSkills] = useState<SkillPreview[]>(preview.skills);
@@ -58,9 +71,7 @@ export function ImportReview({ preview, onConfirm, onCancel, confirming, result 
       certifications: certs,
       skills,
       wins,
-      profile: preview.profile
-        ? { name: profileName, bio: profileBio }
-        : undefined,
+      profile: preview.profile ? { name: profileName, bio: profileBio } : undefined,
     };
     onConfirm(updatedPreview);
   }, [preview, jobs, certs, skills, wins, profileName, profileBio, onConfirm]);
@@ -68,8 +79,10 @@ export function ImportReview({ preview, onConfirm, onCancel, confirming, result 
   // Success state
   if (result) {
     const totalCreated =
-      result.jobs_created + result.certifications_created +
-      result.skills_created + result.wins_created;
+      result.jobs_created +
+      result.certifications_created +
+      result.skills_created +
+      result.wins_created;
 
     return (
       <div className="animate-fade-in-up space-y-6">
@@ -83,9 +96,7 @@ export function ImportReview({ preview, onConfirm, onCancel, confirming, result 
             className="mx-auto mb-4 text-[var(--color-success)]"
             aria-hidden="true"
           />
-          <h2 className="mb-2 text-xl font-bold text-[var(--text-primary)]">
-            Import complete
-          </h2>
+          <h2 className="mb-2 text-xl font-bold text-[var(--text-primary)]">Import complete</h2>
           <p className="mb-6 text-sm text-[var(--text-secondary)]">
             Successfully imported {totalCreated} item{totalCreated !== 1 ? "s" : ""} into your
             career profile.
@@ -149,9 +160,7 @@ export function ImportReview({ preview, onConfirm, onCancel, confirming, result 
                 className="col-span-2 rounded-[var(--radius-lg)] border border-[var(--border-subtle)]
                   bg-[var(--bg-surface)] p-3"
               >
-                <p className="text-sm font-medium text-[var(--accent-default)]">
-                  Profile updated
-                </p>
+                <p className="text-sm font-medium text-[var(--accent-default)]">Profile updated</p>
               </div>
             )}
           </div>
@@ -239,7 +248,12 @@ export function ImportReview({ preview, onConfirm, onCancel, confirming, result 
         >
           <div className="space-y-3">
             {jobs.map((job, i) => (
-              <JobCard key={`${job.company}-${job.title}-${i}`} job={job} index={i} onRemove={() => removeJob(i)} />
+              <JobCard
+                key={`${job.company}-${job.title}-${i}`}
+                job={job}
+                index={i}
+                onRemove={() => removeJob(i)}
+              />
             ))}
           </div>
         </CollapsibleSection>
@@ -254,7 +268,12 @@ export function ImportReview({ preview, onConfirm, onCancel, confirming, result 
         >
           <div className="space-y-3">
             {certs.map((cert, i) => (
-              <CertCard key={`${cert.name}-${cert.provider}-${i}`} cert={cert} index={i} onRemove={() => removeCert(i)} />
+              <CertCard
+                key={`${cert.name}-${cert.provider}-${i}`}
+                cert={cert}
+                index={i}
+                onRemove={() => removeCert(i)}
+              />
             ))}
           </div>
         </CollapsibleSection>
@@ -269,7 +288,12 @@ export function ImportReview({ preview, onConfirm, onCancel, confirming, result 
         >
           <div className="space-y-2">
             {skills.map((skill, i) => (
-              <SkillCard key={`${skill.name}-${i}`} skill={skill} index={i} onRemove={() => removeSkill(i)} />
+              <SkillCard
+                key={`${skill.name}-${i}`}
+                skill={skill}
+                index={i}
+                onRemove={() => removeSkill(i)}
+              />
             ))}
           </div>
         </CollapsibleSection>
@@ -284,7 +308,12 @@ export function ImportReview({ preview, onConfirm, onCancel, confirming, result 
         >
           <div className="space-y-3">
             {wins.map((win, i) => (
-              <WinCard key={`${win.title}-${i}`} win={win} index={i} onRemove={() => removeWin(i)} />
+              <WinCard
+                key={`${win.title}-${i}`}
+                win={win}
+                index={i}
+                onRemove={() => removeWin(i)}
+              />
             ))}
           </div>
         </CollapsibleSection>
@@ -312,7 +341,9 @@ export function ImportReview({ preview, onConfirm, onCancel, confirming, result 
                 }${certs.length > 0 ? `${certs.length} certification${certs.length !== 1 ? "s" : ""}` : ""}${
                   (jobs.length > 0 || certs.length > 0) && skills.length > 0 ? ", " : ""
                 }${skills.length > 0 ? `${skills.length} skill${skills.length !== 1 ? "s" : ""}` : ""}${
-                  (jobs.length > 0 || certs.length > 0 || skills.length > 0) && wins.length > 0 ? ", " : ""
+                  (jobs.length > 0 || certs.length > 0 || skills.length > 0) && wins.length > 0
+                    ? ", "
+                    : ""
                 }${wins.length > 0 ? `${wins.length} win${wins.length !== 1 ? "s" : ""}` : ""}`
               : "Nothing to import"}
           </p>

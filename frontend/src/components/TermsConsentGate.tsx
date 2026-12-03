@@ -22,8 +22,7 @@ export function TermsConsentGate() {
   const titleId = useId();
   const descId = useId();
 
-  const needsConsent =
-    isAuthenticated && user != null && user.terms_version !== LEGAL_LAST_UPDATED;
+  const needsConsent = isAuthenticated && user != null && user.terms_version !== LEGAL_LAST_UPDATED;
 
   useEffect(() => {
     if (!needsConsent) return;
@@ -81,13 +80,12 @@ export function TermsConsentGate() {
 
   const linkClass =
     "font-medium text-[var(--accent-text)] underline hover:text-[var(--accent-bright)]";
-  const newTab = (
-    <span className="sr-only"> (opens in a new tab)</span>
-  );
+  const newTab = <span className="sr-only"> (opens in a new tab)</span>;
 
   return createPortal(
     <div
-      className="animate-fade-in fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4"
+      className="animate-fade-in fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4
+        print:hidden"
       role="presentation"
     >
       <div
@@ -104,15 +102,30 @@ export function TermsConsentGate() {
         </h2>
         <p id={descId} className="mt-3 text-sm leading-6 text-[var(--text-secondary)]">
           To keep using trackmy.career, please review and accept our{" "}
-          <a href={LEGAL_URLS.terms} target="_blank" rel="noopener noreferrer" className={linkClass}>
+          <a
+            href={LEGAL_URLS.terms}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={linkClass}
+          >
             Terms of Service{newTab}
           </a>{" "}
           and{" "}
-          <a href={LEGAL_URLS.privacy} target="_blank" rel="noopener noreferrer" className={linkClass}>
+          <a
+            href={LEGAL_URLS.privacy}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={linkClass}
+          >
             Privacy Policy{newTab}
           </a>
           . You can also read our{" "}
-          <a href={LEGAL_URLS.cookies} target="_blank" rel="noopener noreferrer" className={linkClass}>
+          <a
+            href={LEGAL_URLS.cookies}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={linkClass}
+          >
             Cookie Policy{newTab}
           </a>
           .
@@ -121,7 +134,7 @@ export function TermsConsentGate() {
         {error && (
           <p
             className="mt-4 rounded-[var(--radius-md)] bg-[var(--color-error)]/10 px-3 py-2 text-sm
-              text-[var(--color-error)]"
+              text-[var(--text-primary)]"
             role="alert"
           >
             {error}

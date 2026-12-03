@@ -10,6 +10,7 @@ import type {
   Tag,
   Job,
   Compensation,
+  WorkingTime,
   Application,
   Certification,
   Skill,
@@ -33,6 +34,14 @@ import type {
   AdminUserDetail,
   NotificationListResponse,
   NotificationPreferences,
+  PacketSummary,
+  PacketDetail,
+  PacketWrite,
+  PacketSource,
+  ShareLink,
+  ShareLinkExpiryDays,
+  CreatedShareLink,
+  SharedPacket,
 } from "@/types";
 
 const api = axios.create({
@@ -68,16 +77,24 @@ api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
     const message = (error.response?.data as { message?: string })?.message;
+    // Callers that show their own error UI (inline alerts, specific toasts) opt
+    // out of the generic toast so the user is not told twice.
+    const silent = error.config?.skipErrorToast === true;
 
     if (error.code === "ECONNABORTED") {
-      toast.error("Request timed out. Please try again.");
+      if (!silent) toast.error("Request timed out. Please try again.");
     } else if (error.response) {
       const status = error.response.status;
 
       if (status === 401) {
         const originalRequest = error.config;
         const isAuthEndpoint = originalRequest?.url?.startsWith("/auth/");
-        if (originalRequest && !originalRequest._retry && !isAuthEndpoint) {
+        if (
+          originalRequest &&
+          !originalRequest._retry &&
+          !isAuthEndpoint &&
+          !originalRequest.skipAuthRefresh
+        ) {
           originalRequest._retry = true;
           try {
             if (!refreshPromise) {
@@ -119,11 +136,11 @@ api.interceptors.response.use(
           window.location.href = "/security";
           return Promise.reject(error);
         }
-        toast.error(message || `Request failed (${status})`);
-      } else if (status !== 422) {
+        if (!silent) toast.error(message || `Request failed (${status})`);
+      } else if (status !== 422 && !silent) {
         toast.error(message || `Request failed (${status})`);
       }
-    } else if (error.request) {
+    } else if (error.request && !silent) {
       toast.error("Network error. Please check your connection.");
     }
 
@@ -147,6 +164,11 @@ export const apiClient = {
     login: (data: { email: string; password: string }) =>
       api.post<{ data: { access_token: string } }>("/auth/login", data),
     refresh: () => api.post<{ data: { access_token: string } }>("/auth/refresh"),
+    refreshSilently: () =>
+      api.post<{ data: { access_token: string } }>("/auth/refresh", null, {
+        skipErrorToast: true,
+        skipAuthRefresh: true,
+      }),
     logout: () => api.post("/auth/logout"),
     providers: () => api.get<{ data: AuthProvidersResponse }>("/auth/providers"),
     initiateOAuth: (provider: string) =>
@@ -186,6 +208,12 @@ export const apiClient = {
     },
     deleteAccount: (data: { password?: string; confirmation?: string }) =>
       api.post("/user/me/delete", data),
+    // Both calls show their own error UI (a note under the chart, a banner in
+    // the dialog), so the generic toast is suppressed.
+    getWorkingTime: () =>
+      api.get<{ data: WorkingTime }>("/user/me/working-time", { skipErrorToast: true }),
+    updateWorkingTime: (data: WorkingTime) =>
+      api.put<{ data: WorkingTime }>("/user/me/working-time", data, { skipErrorToast: true }),
     updateNewsletter: (data: { opt_in: boolean }) =>
       api.put<{ data: User }>("/user/me/newsletter", data),
     acceptTerms: () => api.post<{ data: User }>("/user/me/accept-terms"),
@@ -328,8 +356,7 @@ export const apiClient = {
     unreadCount: () => api.get<{ data: { unread: number } }>("/notifications/unread-count"),
     markRead: (id: string) => api.patch(`/notifications/${id}/read`),
     markAllRead: () => api.post<{ data: { marked_read: number } }>("/notifications/read-all"),
-    getPreferences: () =>
-      api.get<{ data: NotificationPreferences }>("/notifications/preferences"),
+    getPreferences: () => api.get<{ data: NotificationPreferences }>("/notifications/preferences"),
     updatePreferences: (data: Partial<NotificationPreferences>) =>
       api.put<{ data: NotificationPreferences }>("/notifications/preferences", data),
   },
@@ -372,6 +399,56 @@ export const apiClient = {
     json: () => api.get("/export/json", { responseType: "blob" }),
     markdown: () => api.get("/export/markdown", { responseType: "blob" }),
   },
+  packets: {
+    // Packet screens show their own loading and error states, so reads are silent.
+    list: () => api.get<{ data: PacketSummary[] }>("/packets", { skipErrorToast: true }),
+    source: (from: string, to: string) =>
+      api.get<{ data: PacketSource }>("/packets/source", {
+        params: { from, to },
+        skipErrorToast: true,
+      }),
+    getById: (id: string) =>
+      api.get<{ data: PacketDetail }>(`/packets/${id}`, { skipErrorToast: true }),
+    create: (data: PacketWrite) =>
+      api.post<{ data: PacketDetail }>("/packets", data, { skipErrorToast: true }),
+    update: (id: string, data: PacketWrite) =>
+      api.put<{ data: PacketDetail }>(`/packets/${id}`, data, { skipErrorToast: true }),
+    delete: (id: string) => api.delete(`/packets/${id}`, { skipErrorToast: true }),
+    links: {
+      list: (packetId: string) =>
+        api.get<{ data: ShareLink[] }>(`/packets/${packetId}/links`, { skipErrorToast: true }),
+      create: (packetId: string, data: { label: string; expires_in_days: ShareLinkExpiryDays }) =>
+        api.post<{ data: CreatedShareLink }>(`/packets/${packetId}/links`, data, {
+          skipErrorToast: true,
+        }),
+      extend: (packetId: string, linkId: string, expiresInDays: ShareLinkExpiryDays) =>
+        api.patch<{ data: ShareLink }>(
+          `/packets/${packetId}/links/${linkId}`,
+          { expires_in_days: expiresInDays },
+          { skipErrorToast: true },
+        ),
+      revoke: (packetId: string, linkId: string) =>
+        api.post<{ data: ShareLink }>(`/packets/${packetId}/links/${linkId}/revoke`, null, {
+          skipErrorToast: true,
+        }),
+    },
+  },
+  // Public viewer for share links. Never toasts and never triggers the refresh
+  // flow: the reader is usually not a user, and a failure must look identical
+  // whatever the cause. The owner's access token is still sent when present so
+  // the backend can skip counting the owner's own opens.
+  shared: {
+    get: (token: string) =>
+      api.get<{ data: SharedPacket }>(`/shared/${encodeURIComponent(token)}`, {
+        skipErrorToast: true,
+        skipAuthRefresh: true,
+      }),
+    markOpened: (token: string) =>
+      api.post(`/shared/${encodeURIComponent(token)}/opened`, null, {
+        skipErrorToast: true,
+        skipAuthRefresh: true,
+      }),
+  },
   admin: {
     users: {
       list: (params?: Record<string, string | number>) =>
@@ -398,8 +475,12 @@ export const apiClient = {
   },
 };
 
-// Augment AxiosRequestConfig to support _retry flag
+// Augment AxiosRequestConfig to support the retry and opt-out flags
 declare module "axios" {
+  interface AxiosRequestConfig {
+    skipErrorToast?: boolean;
+    skipAuthRefresh?: boolean;
+  }
   interface InternalAxiosRequestConfig {
     _retry?: boolean;
   }

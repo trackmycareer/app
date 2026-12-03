@@ -131,9 +131,7 @@ export function EmojiPicker({
     if (!isOpen || !searchQuery) return;
     const count = displayedEmojis.length;
     setAnnouncement(
-      count === 0
-        ? "No emojis found"
-        : `${count} emoji${count === 1 ? "" : "s"} found`,
+      count === 0 ? "No emojis found" : `${count} emoji${count === 1 ? "" : "s"} found`,
     );
   }, [isOpen, searchQuery, displayedEmojis.length]);
 
@@ -367,55 +365,55 @@ export function EmojiPicker({
               onKeyDown={handleGridKeyDown}
               className="max-h-52 overflow-y-auto px-2 pb-2"
             >
-            {displayedEmojis.length > 0 ? (
-              <div className="grid grid-cols-7 gap-0.5">
-                {displayedEmojis.map((_emoji, idx) => {
-                  const row = Math.floor(idx / GRID_COLS);
-                  const isFirstInRow = idx % GRID_COLS === 0;
-                  const rowEnd = Math.min((row + 1) * GRID_COLS, displayedEmojis.length);
-                  const rowItems = displayedEmojis.slice(row * GRID_COLS, rowEnd);
+              {displayedEmojis.length > 0 ? (
+                <div className="grid grid-cols-7 gap-0.5">
+                  {displayedEmojis.map((_emoji, idx) => {
+                    const row = Math.floor(idx / GRID_COLS);
+                    const isFirstInRow = idx % GRID_COLS === 0;
+                    const rowEnd = Math.min((row + 1) * GRID_COLS, displayedEmojis.length);
+                    const rowItems = displayedEmojis.slice(row * GRID_COLS, rowEnd);
 
-                  return isFirstInRow ? (
-                    <div
-                      key={`row-${row}`}
-                      role="row"
-                      className="col-span-7 grid grid-cols-7 gap-0.5"
-                    >
-                      {rowItems.map((rowEmoji, colIdx) => {
-                        const flatIdx = row * GRID_COLS + colIdx;
-                        return (
-                          <div key={rowEmoji.emoji + flatIdx} role="gridcell">
-                            <button
-                              type="button"
-                              tabIndex={flatIdx === focusedIndex ? 0 : -1}
-                              aria-label={rowEmoji.name}
-                              title={rowEmoji.name}
-                              onClick={() => selectEmoji(rowEmoji)}
-                              onFocus={() => setFocusedIndex(flatIdx)}
-                              className={[
-                                "flex h-9 w-full items-center justify-center rounded-[var(--radius-sm)] text-xl transition-colors",
-                                "hover:bg-[var(--bg-hover)]",
-                                flatIdx === focusedIndex
-                                  ? "bg-[var(--accent-default)]/10 ring-2 ring-[var(--accent-default)]"
-                                  : "",
-                              ]
-                                .filter(Boolean)
-                                .join(" ")}
-                            >
-                              {rowEmoji.emoji}
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : null;
-                })}
-              </div>
-            ) : (
-              <p className="py-6 text-center text-sm text-[var(--text-tertiary)]">
-                No emojis found
-              </p>
-            )}
+                    return isFirstInRow ? (
+                      <div
+                        key={`row-${row}`}
+                        role="row"
+                        className="col-span-7 grid grid-cols-7 gap-0.5"
+                      >
+                        {rowItems.map((rowEmoji, colIdx) => {
+                          const flatIdx = row * GRID_COLS + colIdx;
+                          return (
+                            <div key={rowEmoji.emoji + flatIdx} role="gridcell">
+                              <button
+                                type="button"
+                                tabIndex={flatIdx === focusedIndex ? 0 : -1}
+                                aria-label={rowEmoji.name}
+                                title={rowEmoji.name}
+                                onClick={() => selectEmoji(rowEmoji)}
+                                onFocus={() => setFocusedIndex(flatIdx)}
+                                className={[
+                                  "flex h-9 w-full items-center justify-center rounded-[var(--radius-sm)] text-xl transition-colors",
+                                  "hover:bg-[var(--bg-hover)]",
+                                  flatIdx === focusedIndex
+                                    ? "bg-[var(--accent-default)]/10 ring-2 ring-[var(--accent-default)]"
+                                    : "",
+                                ]
+                                  .filter(Boolean)
+                                  .join(" ")}
+                              >
+                                {rowEmoji.emoji}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : null;
+                  })}
+                </div>
+              ) : (
+                <p className="py-6 text-center text-sm text-[var(--text-tertiary)]">
+                  No emojis found
+                </p>
+              )}
             </div>
           </div>
         </div>

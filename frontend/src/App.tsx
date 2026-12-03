@@ -31,16 +31,16 @@ export default function App() {
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60]
           focus:rounded-[var(--radius-md)] focus:bg-[var(--accent-default)] focus:px-4 focus:py-2
-          focus:text-sm focus:font-medium focus:text-white"
+          focus:text-sm focus:font-medium focus:text-white print:hidden"
       >
         Skip to main content
       </a>
       <Sidebar />
-      <div className="flex min-w-0 flex-1 flex-col lg:ml-[var(--sidebar-width)]">
+      <div className="flex min-w-0 flex-1 flex-col lg:ml-[var(--sidebar-width)] print:ml-0">
         <main id="main-content">
           <Outlet />
         </main>
-        <PublicFooter className="mt-auto" />
+        <PublicFooter className="mt-auto print:hidden" />
       </div>
       <TermsConsentGate />
     </div>

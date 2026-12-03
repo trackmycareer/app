@@ -14,21 +14,21 @@ export const PROFICIENCY_COLOURS: Record<number, string> = {
 
 export function ProficiencyDots({ level }: { level: number }) {
   return (
-    <div className="flex items-center gap-1.5" aria-label={`Proficiency: ${PROFICIENCY_LABELS[level]}`}>
+    <div
+      className="flex items-center gap-1.5"
+      aria-label={`Proficiency: ${PROFICIENCY_LABELS[level]}`}
+    >
       {[1, 2, 3, 4].map((dot) => (
         <span
           key={dot}
           className="inline-block h-2 w-2 rounded-full transition-colors"
           style={{
-            backgroundColor:
-              dot <= level ? PROFICIENCY_COLOURS[level] : "var(--border-default)",
+            backgroundColor: dot <= level ? PROFICIENCY_COLOURS[level] : "var(--border-default)",
           }}
           aria-hidden="true"
         />
       ))}
-      <span className="ml-1 text-xs text-[var(--text-tertiary)]">
-        {PROFICIENCY_LABELS[level]}
-      </span>
+      <span className="ml-1 text-xs text-[var(--text-tertiary)]">{PROFICIENCY_LABELS[level]}</span>
     </div>
   );
 }

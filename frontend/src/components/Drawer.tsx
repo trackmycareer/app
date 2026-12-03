@@ -1,5 +1,5 @@
 import { useEffect, useRef, useId } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { CloseIcon } from "@/components/icons";
 
@@ -12,6 +12,8 @@ interface DrawerProps {
   // When another dialog (e.g. a confirmation modal) is layered on top, set this
   // so Escape closes only the top dialog instead of the drawer underneath it.
   disableEscape?: boolean;
+  // Element to focus when the drawer opens. Defaults to the first button or input.
+  initialFocusRef?: RefObject<HTMLElement | null>;
 }
 
 export function Drawer({
@@ -21,6 +23,7 @@ export function Drawer({
   children,
   footer,
   disableEscape = false,
+  initialFocusRef,
 }: DrawerProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -66,7 +69,9 @@ export function Drawer({
     previousActiveElement.current = document.activeElement;
     document.body.style.overflow = "hidden";
     const raf = requestAnimationFrame(() => {
-      dialogRef.current?.querySelector<HTMLElement>("button, input")?.focus();
+      const target =
+        initialFocusRef?.current ?? dialogRef.current?.querySelector<HTMLElement>("button, input");
+      target?.focus();
     });
 
     return () => {
@@ -76,6 +81,8 @@ export function Drawer({
         previousActiveElement.current.focus();
       }
     };
+    // initialFocusRef is a stable ref object; reading it only on open is intended.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   // Escape to close, in its own effect so onClose identity changes do not

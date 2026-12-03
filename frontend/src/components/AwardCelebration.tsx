@@ -21,12 +21,8 @@ export function AwardCelebration() {
             {next.badge.icon}
           </span>
           <div>
-            <p className="font-semibold text-[var(--text-primary)]">
-              Badge earned!
-            </p>
-            <p className="text-xs text-[var(--text-secondary)]">
-              {next.badge.name}
-            </p>
+            <p className="font-semibold text-[var(--text-primary)]">Badge earned!</p>
+            <p className="text-xs text-[var(--text-secondary)]">{next.badge.name}</p>
           </div>
         </div>,
         { duration: 5000 },
@@ -48,9 +44,7 @@ export function AwardCelebration() {
 
   return (
     <>
-      {levelUpAward && (
-        <LevelUpModal award={levelUpAward} onDismiss={handleDismissLevelUp} />
-      )}
+      {levelUpAward && <LevelUpModal award={levelUpAward} onDismiss={handleDismissLevelUp} />}
       {/* CSS animations injected via a style tag */}
       <style>{`
         @keyframes confetti-fall {

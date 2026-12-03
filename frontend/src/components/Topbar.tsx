@@ -12,7 +12,7 @@ export function Topbar({ title }: TopbarProps) {
   return (
     <header
       className="sticky top-0 z-30 flex h-[var(--topbar-height)] items-center gap-3 border-b
-        border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 lg:px-6"
+        border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 lg:px-6 print:hidden"
     >
       <button
         onClick={toggleSidebar}

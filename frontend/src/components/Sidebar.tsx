@@ -26,6 +26,7 @@ import {
   MonitorIcon,
   BellIcon,
   WalletIcon,
+  FileTextIcon,
 } from "@/components/icons";
 import { useAppConfig } from "@/hooks/queries/useConfigQuery";
 
@@ -59,7 +60,7 @@ export function Sidebar() {
       {/* Mobile overlay */}
       {sidebarOpen && (
         <button
-          className="fixed inset-0 z-40 bg-black/50 lg:hidden"
+          className="fixed inset-0 z-40 bg-black/50 lg:hidden print:hidden"
           onClick={closeSidebar}
           aria-label="Close sidebar"
         />
@@ -70,7 +71,7 @@ export function Sidebar() {
         className={[
           "fixed inset-y-0 left-0 z-50 flex w-[var(--sidebar-width)] flex-col",
           "border-r border-[var(--border-subtle)] bg-[var(--sidebar-bg)]",
-          "transition-transform duration-200 lg:translate-x-0",
+          "transition-transform duration-200 lg:translate-x-0 print:hidden",
           sidebarOpen ? "translate-x-0" : "-translate-x-full",
         ].join(" ")}
       >
@@ -110,6 +111,12 @@ export function Sidebar() {
               to="/wins"
               icon={<TrophyIcon width={18} height={18} />}
               label="Wins"
+              onClick={closeSidebar}
+            />
+            <NavItem
+              to="/packets"
+              icon={<FileTextIcon width={18} height={18} />}
+              label="Review packets"
               onClick={closeSidebar}
             />
             <NavItem

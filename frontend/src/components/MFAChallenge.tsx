@@ -147,11 +147,7 @@ export function MFAChallenge({ mfaSession, methods, onSuccess, onCancel }: MFACh
               className="flex h-16 w-16 items-center justify-center rounded-full
                 bg-[var(--accent-default)]/10"
             >
-              <FingerprintIcon
-                width={32}
-                height={32}
-                className="text-[var(--accent-default)]"
-              />
+              <FingerprintIcon width={32} height={32} className="text-[var(--accent-default)]" />
             </div>
             <p className="text-center text-sm text-[var(--text-secondary)]">
               Use your passkey to verify your identity.

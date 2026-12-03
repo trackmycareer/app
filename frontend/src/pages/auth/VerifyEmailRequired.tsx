@@ -74,9 +74,7 @@ export default function VerifyEmailRequired() {
               : "Resend verification email"
           }
         >
-          {cooldown > 0
-            ? `Resend in ${cooldown}s`
-            : "Resend verification email"}
+          {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend verification email"}
         </Button>
 
         {/* Logout link */}

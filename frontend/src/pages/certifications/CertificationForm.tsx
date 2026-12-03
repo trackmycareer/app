@@ -28,9 +28,7 @@ export default function CertificationForm() {
   const navigate = useNavigate();
   const isEditing = !!id;
 
-  const { data: existingCert, isLoading: isLoadingCert } = useCertQuery(
-    id ?? ""
-  );
+  const { data: existingCert, isLoading: isLoadingCert } = useCertQuery(id ?? "");
   const createMutation = useCreateCertMutation();
   const updateMutation = useUpdateCertMutation();
 
@@ -60,7 +58,7 @@ export default function CertificationForm() {
       setCost(
         existingCert.cost !== null && existingCert.cost !== undefined
           ? String(existingCert.cost)
-          : ""
+          : "",
       );
       setCurrency(existingCert.currency || "GBP");
       setCredentialUrl(existingCert.credential_url ?? "");
@@ -112,7 +110,7 @@ export default function CertificationForm() {
       if (isEditing && id) {
         updateMutation.mutate(
           { id, data: payload },
-          { onSuccess: () => navigate("/certifications") }
+          { onSuccess: () => navigate("/certifications") },
         );
       } else {
         createMutation.mutate(payload, {
@@ -136,7 +134,7 @@ export default function CertificationForm() {
       createMutation,
       updateMutation,
       navigate,
-    ]
+    ],
   );
 
   const isPending = createMutation.isPending || updateMutation.isPending;
@@ -145,10 +143,7 @@ export default function CertificationForm() {
     return (
       <>
         <Topbar title="Edit Certification" />
-        <div
-          className="flex items-center justify-center py-16"
-          role="status"
-        >
+        <div className="flex items-center justify-center py-16" role="status">
           <SpinnerIcon
             width={28}
             height={28}
@@ -163,9 +158,7 @@ export default function CertificationForm() {
 
   return (
     <>
-      <Topbar
-        title={isEditing ? "Edit Certification" : "New Certification"}
-      />
+      <Topbar title={isEditing ? "Edit Certification" : "New Certification"} />
       <div className="mx-auto max-w-2xl p-4 lg:p-6">
         <form onSubmit={handleSubmit} className="space-y-5">
           <CertificationAutocomplete
@@ -197,11 +190,7 @@ export default function CertificationForm() {
             required
           />
 
-          <Select
-            label="Status"
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-          >
+          <Select label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
             {STATUS_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label}
@@ -288,9 +277,7 @@ export default function CertificationForm() {
                 max={100}
                 step={1}
                 value={studyProgress}
-                onChange={(e) =>
-                  setStudyProgress(parseInt(e.target.value, 10))
-                }
+                onChange={(e) => setStudyProgress(parseInt(e.target.value, 10))}
                 className="h-2 w-full cursor-pointer appearance-none
                   rounded-full bg-[var(--border-subtle)]
                   accent-[var(--accent-default)]"

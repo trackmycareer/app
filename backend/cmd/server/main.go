@@ -40,6 +40,7 @@ import (
 	"github.com/trackmycareer/app/internal/mfa/totp"
 	"github.com/trackmycareer/app/internal/middleware"
 	"github.com/trackmycareer/app/internal/notification"
+	"github.com/trackmycareer/app/internal/packet"
 	"github.com/trackmycareer/app/internal/passwordreset"
 	"github.com/trackmycareer/app/internal/polar"
 	"github.com/trackmycareer/app/internal/profile"
@@ -50,6 +51,7 @@ import (
 	"github.com/trackmycareer/app/internal/user"
 	"github.com/trackmycareer/app/internal/verification"
 	"github.com/trackmycareer/app/internal/win"
+	"github.com/trackmycareer/app/internal/workingtime"
 	"github.com/trackmycareer/app/pkg/response"
 
 	gocache "github.com/patrickmn/go-cache"
@@ -144,6 +146,7 @@ func main() {
 	verificationRepo := verification.NewRepository(pool)
 	notificationRepo := notification.NewRepository(pool)
 	compensationRepo := compensation.NewRepository(pool)
+	packetRepo := packet.NewRepository(pool)
 
 	// Services
 	adminService := admin.NewService(pool)
@@ -217,6 +220,7 @@ func main() {
 	applicationService := application.NewService(applicationRepo)
 	certService := certification.NewService(certRepo)
 	skillService := skill.NewService(skillRepo)
+	packetService := packet.NewService(packetRepo, cfg.FrontendURL)
 	companyCache := gocache.New(5*time.Minute, 10*time.Minute)
 	companyClient := company.NewCompaniesHouseClient(cfg.CompaniesHouseAPIKey, cfg.CompaniesHouseBaseURL)
 	companyService := company.NewService(companyRepo, companyCache, companyClient)
@@ -243,6 +247,9 @@ func main() {
 	exportHandler := export.NewHandler(exportService)
 	userHandler := user.NewHandler(userRepo, storageClient, customDomainService) // customDomainService implements user.DomainCleaner
 	settingsHandler := settings.NewHandler(settingsRepo)
+	// Working time is plain configuration, not encrypted, so unlike compensation
+	// it does not depend on the compensation key being set.
+	workingTimeHandler := workingtime.NewHandler(workingtime.NewService(workingtime.NewRepository(pool)))
 	tagHandler := tag.NewHandler(tagRepo)
 	winHandler := win.NewHandler(winService, gamificationService)
 	jobHandler := job.NewHandler(jobService, gamificationService)
@@ -254,6 +261,7 @@ func main() {
 	jobtitleHandler := jobtitle.NewHandler(jobtitleService)
 	locationHandler := location.NewHandler(locationService)
 	gamificationHandler := gamification.NewHandler(gamificationService)
+	packetHandler := packet.NewHandler(packetService, jwtManager, cfg.AllowedOrigins, cfg.FrontendURL)
 	linkedAccountHandler := linkedaccount.NewHandler(
 		linkedAccountService, cfg.FrontendURL,
 		cfg.OAuthLinkedInClientID, cfg.OAuthLinkedInClientSecret,
@@ -332,6 +340,15 @@ func main() {
 	v1.GET("/profiles/:username", profileHandler.GetPublicProfile)
 	v1.GET("/profiles/by-domain/:domain", middleware.IPRateLimit(rate.Limit(30.0/60.0), 60), profileHandler.GetPublicProfileByDomain)
 
+	// Shared review packets (public, no auth). Headers run before the limiter
+	// so 429s also carry them; one limiter instance covers both routes.
+	sharedGroup := v1.Group("/shared")
+	sharedGroup.Use(packet.ViewerHeaders(), middleware.IPRateLimit(rate.Limit(30.0/60.0), 30))
+	{
+		sharedGroup.GET("/:token", packetHandler.View)
+		sharedGroup.POST("/:token/opened", packetHandler.Opened)
+	}
+
 	// Public config (feature flags)
 	v1.GET("/config", polar.GetConfigHandler(cfg))
 
@@ -368,6 +385,10 @@ func main() {
 		// Profile settings
 		verified.GET("/user/me/profile", profileHandler.GetProfileSettings)
 		verified.PUT("/user/me/profile", profileHandler.UpdateProfileSettings)
+
+		// Working time used to annualise day, hour and week pay rates
+		verified.GET("/user/me/working-time", workingTimeHandler.Get)
+		verified.PUT("/user/me/working-time", workingTimeHandler.Update)
 
 		// Tags
 		verified.GET("/tags", tagHandler.List)
@@ -432,6 +453,19 @@ func main() {
 		verified.POST("/skills/:id/evidence", skillHandler.AddEvidence)
 		verified.DELETE("/skills/:id/evidence/:evidenceId", skillHandler.RemoveEvidence)
 
+		// Review packets and share links. /packets/source is registered
+		// before /packets/:id.
+		verified.GET("/packets", packetHandler.List)
+		verified.GET("/packets/source", packetHandler.Source)
+		verified.POST("/packets", packetHandler.Create)
+		verified.GET("/packets/:id", packetHandler.Get)
+		verified.PUT("/packets/:id", packetHandler.Update)
+		verified.DELETE("/packets/:id", packetHandler.Delete)
+		verified.GET("/packets/:id/links", packetHandler.ListLinks)
+		verified.POST("/packets/:id/links", packetHandler.CreateLink)
+		verified.PATCH("/packets/:id/links/:linkId", packetHandler.ExtendLink)
+		verified.POST("/packets/:id/links/:linkId/revoke", packetHandler.RevokeLink)
+
 		// Notifications (in-app reminder centre + preferences)
 		verified.GET("/notifications", notificationHandler.List)
 		verified.GET("/notifications/unread-count", notificationHandler.UnreadCount)
@@ -441,7 +475,11 @@ func main() {
 		verified.PUT("/notifications/preferences", notificationHandler.UpdatePreferences)
 
 		// Export
+		// Each export loads everything the user owns, so it is limited per user
+		// to 2 a minute with a burst of 5. SearchRateLimit is a generic per user
+		// limiter; each call gets its own buckets, separate from search.
 		exportGroup := verified.Group("/export")
+		exportGroup.Use(middleware.SearchRateLimit(rate.Limit(2.0/60.0), 5))
 		{
 			exportGroup.GET("/json", exportHandler.ExportJSON)
 			exportGroup.GET("/markdown", exportHandler.ExportMarkdown)

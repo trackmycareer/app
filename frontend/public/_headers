@@ -1,0 +1,14 @@
+# Cloudflare Pages response headers (SaaS frontend). nginx sets the same
+# headers for self hosted installs in deploy/nginx.conf.
+#
+# Shared review packets carry a bearer token in the path. Link unfurlers do not
+# run JavaScript, so these must be real response headers rather than meta tags.
+# Keep this the only rule that sets Referrer-Policy: Pages joins the values of
+# a header set by more than one matching rule with a comma.
+/shared/*
+  X-Robots-Tag: noindex, nofollow
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Permissions-Policy: camera=(), microphone=(), geolocation=()

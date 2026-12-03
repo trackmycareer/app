@@ -9,7 +9,12 @@ export default function SupportThankYou() {
       <Topbar title="Thank You" />
       <div className="flex min-h-[60vh] flex-col items-center justify-center gap-6 p-8 text-center">
         <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[var(--accent-warm)]/10">
-          <HeartIcon width={32} height={32} className="text-[var(--accent-warm)]" aria-hidden="true" />
+          <HeartIcon
+            width={32}
+            height={32}
+            className="text-[var(--accent-warm)]"
+            aria-hidden="true"
+          />
         </div>
 
         <div className="space-y-2">
@@ -17,8 +22,8 @@ export default function SupportThankYou() {
             Thank you for your support!
           </h1>
           <p className="max-w-md text-sm text-[var(--text-secondary)]">
-            Your contribution helps keep trackmy.career running and improving.
-            Your Supporter badge will appear shortly once the payment is confirmed.
+            Your contribution helps keep trackmy.career running and improving. Your Supporter badge
+            will appear shortly once the payment is confirmed.
           </p>
         </div>
 

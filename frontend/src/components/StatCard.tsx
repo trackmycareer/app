@@ -7,14 +7,7 @@ export interface StatCardProps {
   borderColour?: string;
 }
 
-export function StatCard({
-  icon,
-  label,
-  value,
-  subtext,
-  loading,
-  borderColour,
-}: StatCardProps) {
+export function StatCard({ icon, label, value, subtext, loading, borderColour }: StatCardProps) {
   return (
     <div
       className={[
