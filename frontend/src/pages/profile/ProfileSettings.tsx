@@ -11,6 +11,8 @@ import { Select } from "@/components/Select";
 import { Modal } from "@/components/Modal";
 import { ToggleSwitch } from "@/components/ToggleSwitch";
 import { ReminderPreferences } from "@/components/ReminderPreferences";
+import { FormActionBar } from "@/components/FormActionBar";
+import { UnsavedChangesModal } from "@/components/UnsavedChangesModal";
 import { SpinnerIcon, LinkIcon, VerifiedBadgeIcon, ExternalLinkIcon } from "@/components/icons";
 import { useProfileSettings, useUpdateProfileMutation } from "@/hooks/queries/useProfileQuery";
 import {
@@ -26,6 +28,8 @@ import {
   useRemoveCustomDomain,
   useUpdateCustomDomainTheme,
 } from "@/hooks/queries/useCustomDomain";
+import { useFormSnapshot } from "@/hooks/useFormSnapshot";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { apiClient } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth";
 import type { ProfileVisibility } from "@/types";
@@ -116,6 +120,15 @@ export default function ProfileSettings() {
     badges: true,
   });
   const [usernameError, setUsernameError] = useState("");
+  // The settings object the form was last filled from. A refetch with new data
+  // refills the form and takes a new unsaved-changes baseline.
+  const [populatedFrom, setPopulatedFrom] = useState<typeof settings>(undefined);
+
+  const { dirty, rebase } = useFormSnapshot(
+    { name, username, bio, headline, location, openToWork, visibility },
+    populatedFrom,
+  );
+  const { blocker, allowLeave } = useUnsavedChangesGuard(dirty);
 
   /* ---- Password section state ---- */
   const [currentPassword, setCurrentPassword] = useState("");
@@ -275,6 +288,7 @@ export default function ProfileSettings() {
     mutationFn: (data: { password?: string; confirmation?: string }) =>
       apiClient.user.deleteAccount(data),
     onSuccess: () => {
+      allowLeave();
       useAuthStore.getState().logout();
       navigate("/login", { replace: true });
     },
@@ -313,7 +327,8 @@ export default function ProfileSettings() {
   }, [user]);
 
   useEffect(() => {
-    if (settings) {
+    // Never refill while there are unsaved edits, or a refetch would silently overwrite them.
+    if (settings && settings !== populatedFrom && !dirty) {
       setName(settings.name ?? user?.name ?? "");
       setUsername(settings.username ?? "");
       setBio(settings.bio ?? "");
@@ -323,8 +338,9 @@ export default function ProfileSettings() {
       if (settings.profile_visibility) {
         setVisibility(settings.profile_visibility);
       }
+      setPopulatedFrom(settings);
     }
-  }, [settings, user?.name]);
+  }, [settings, populatedFrom, dirty, user?.name]);
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -384,15 +400,19 @@ export default function ProfileSettings() {
       }
       setUsernameError("");
 
-      updateMutation.mutate({
-        name: trimmedName,
-        username: trimmedUsername || null,
-        bio: bio.trim() || null,
-        headline: headline.trim() || null,
-        location: location.trim() || null,
-        open_to_work: openToWork,
-        profile_visibility: visibility,
-      });
+      const submitted = { name, username, bio, headline, location, openToWork, visibility };
+      updateMutation.mutate(
+        {
+          name: trimmedName,
+          username: trimmedUsername || null,
+          bio: bio.trim() || null,
+          headline: headline.trim() || null,
+          location: location.trim() || null,
+          open_to_work: openToWork,
+          profile_visibility: visibility,
+        },
+        { onSuccess: () => rebase(submitted) },
+      );
     },
     [
       name,
@@ -404,6 +424,7 @@ export default function ProfileSettings() {
       visibility,
       validateUsername,
       updateMutation,
+      rebase,
     ],
   );
 
@@ -638,12 +659,15 @@ export default function ProfileSettings() {
             </div>
           </section>
 
-          <div className="flex justify-end">
-            <Button type="submit" loading={updateMutation.isPending}>
-              Save profile
-            </Button>
-          </div>
+          <FormActionBar
+            dirty={dirty}
+            saving={updateMutation.isPending}
+            mode="create"
+            submitLabel="Save profile"
+            message="Unsaved changes to your profile"
+          />
         </form>
+        <UnsavedChangesModal blocker={blocker} />
 
         {/* Custom domain */}
         <section
@@ -908,24 +932,24 @@ export default function ProfileSettings() {
           open={showRemoveDomainModal}
           onClose={() => setShowRemoveDomainModal(false)}
           title="Remove custom domain"
-        >
-          <div className="space-y-4">
-            <p className="text-sm text-[var(--text-secondary)]">
+          description={
+            <>
               Are you sure you want to remove <strong>{customDomain?.domain}</strong>? Your profile
               will no longer be accessible via this domain.
-            </p>
-            <div className="flex justify-end gap-3 pt-2">
-              <Button variant="secondary" onClick={() => setShowRemoveDomainModal(false)}>
-                Cancel
-              </Button>
-              <Button
-                variant="danger"
-                onClick={handleRemoveDomain}
-                loading={removeDomainMutation.isPending}
-              >
-                Remove domain
-              </Button>
-            </div>
+            </>
+          }
+        >
+          <div className="flex justify-end gap-3">
+            <Button variant="secondary" onClick={() => setShowRemoveDomainModal(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              onClick={handleRemoveDomain}
+              loading={removeDomainMutation.isPending}
+            >
+              Remove domain
+            </Button>
           </div>
         </Modal>
 
@@ -1405,12 +1429,9 @@ export default function ProfileSettings() {
           open={showDeleteModal}
           onClose={() => setShowDeleteModal(false)}
           title="Delete account"
+          description="This action is permanent and cannot be undone. All your data will be deleted."
         >
           <div className="space-y-4">
-            <p className="text-sm text-[var(--text-secondary)]">
-              This action is permanent and cannot be undone. All your data will be deleted.
-            </p>
-
             {isEmailProvider ? (
               <TextInput
                 label="Enter your password to confirm"

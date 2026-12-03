@@ -52,7 +52,7 @@ export function PeriodPicker(props: PeriodPickerProps) {
   const upcoming = job
     ? undefined
     : jobs
-        .filter((j) => j.end_date === null && j.start_date > today)
+        .filter((j) => !j.end_date && j.start_date > today)
         .sort((a, b) => a.start_date.localeCompare(b.start_date))[0];
   const quarter = lastQuarterRange(today);
   const six = lastSixMonthsRange(today);

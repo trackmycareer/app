@@ -2,13 +2,16 @@ import { useState, useEffect, useCallback } from "react";
 import type { FormEvent } from "react";
 import { useParams, useNavigate } from "react-router";
 import { Topbar } from "@/components/Topbar";
-import { Button } from "@/components/Button";
 import { TextInput } from "@/components/TextInput";
 import { CompanyAutocomplete } from "@/components/CompanyAutocomplete";
 import { CertificationAutocomplete } from "@/components/CertificationAutocomplete";
 import { CurrencyAutocomplete } from "@/components/CurrencyAutocomplete";
 import { Select } from "@/components/Select";
 import { SpinnerIcon } from "@/components/icons";
+import { FormActionBar } from "@/components/FormActionBar";
+import { UnsavedChangesModal } from "@/components/UnsavedChangesModal";
+import { useFormSnapshot } from "@/hooks/useFormSnapshot";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import {
   useCertQuery,
   useCreateCertMutation,
@@ -46,6 +49,29 @@ export default function CertificationForm() {
   const [providerError, setProviderError] = useState("");
   const [providerManuallyEdited, setProviderManuallyEdited] = useState(false);
   const [populated, setPopulated] = useState(false);
+
+  const { dirty } = useFormSnapshot(
+    {
+      name,
+      provider,
+      status,
+      earnedDate,
+      expiryDate,
+      cost,
+      currency,
+      credentialUrl,
+      studyNotes,
+      studyProgress,
+    },
+    isEditing ? populated : true,
+  );
+  const { blocker, allowLeave } = useUnsavedChangesGuard(dirty);
+
+  const handleDiscard = useCallback(() => {
+    setNameError("");
+    setProviderError("");
+    setPopulated(false);
+  }, []);
 
   // Populate form when editing
   useEffect(() => {
@@ -107,15 +133,14 @@ export default function CertificationForm() {
       if (credentialUrl.trim()) payload.credential_url = credentialUrl.trim();
       if (studyNotes.trim()) payload.study_notes = studyNotes.trim();
 
+      const onSuccess = () => {
+        allowLeave();
+        navigate("/certifications");
+      };
       if (isEditing && id) {
-        updateMutation.mutate(
-          { id, data: payload },
-          { onSuccess: () => navigate("/certifications") },
-        );
+        updateMutation.mutate({ id, data: payload }, { onSuccess });
       } else {
-        createMutation.mutate(payload, {
-          onSuccess: () => navigate("/certifications"),
-        });
+        createMutation.mutate(payload, { onSuccess });
       }
     },
     [
@@ -134,6 +159,7 @@ export default function CertificationForm() {
       createMutation,
       updateMutation,
       navigate,
+      allowLeave,
     ],
   );
 
@@ -289,21 +315,17 @@ export default function CertificationForm() {
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => navigate("/certifications")}
-              disabled={isPending}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" loading={isPending}>
-              {isEditing ? "Save changes" : "Add certification"}
-            </Button>
-          </div>
+          <FormActionBar
+            dirty={dirty}
+            saving={isPending}
+            mode={isEditing ? "edit" : "create"}
+            submitLabel="Add certification"
+            onDiscard={handleDiscard}
+            onCancel={() => navigate("/certifications")}
+          />
         </form>
       </div>
+      <UnsavedChangesModal blocker={blocker} />
     </>
   );
 }

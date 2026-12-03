@@ -14,7 +14,7 @@ type Job struct {
 	Company          string      `json:"company"`
 	Title            string      `json:"title"`
 	StartDate        types.Date  `json:"start_date"`
-	EndDate          *types.Date `json:"end_date,omitempty"`
+	EndDate          *types.Date `json:"end_date"` // always sent, null for a current role
 	EmploymentType   string      `json:"employment_type"`
 	TransitionType   *string     `json:"transition_type,omitempty"`
 	Location         *string     `json:"location,omitempty"`

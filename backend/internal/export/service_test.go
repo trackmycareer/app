@@ -184,3 +184,27 @@ func TestFormatSaving(t *testing.T) {
 		})
 	}
 }
+
+func TestLabelOr(t *testing.T) {
+	tests := []struct {
+		name   string
+		labels map[string]string
+		value  string
+		want   string
+	}{
+		{"employment type", employmentTypeLabels, "full_time", "Full-time"},
+		{"part time", employmentTypeLabels, "part_time", "Part-time"},
+		{"work mode onsite", workModeLabels, "onsite", "On-site"},
+		{"work mode hybrid", workModeLabels, "hybrid", "Hybrid"},
+		{"work mode remote", workModeLabels, "remote", "Remote"},
+		{"unknown value falls back", employmentTypeLabels, "apprenticeship", "apprenticeship"},
+		{"empty value", workModeLabels, "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := labelOr(tt.labels, tt.value); got != tt.want {
+				t.Errorf("labelOr(%q) = %q, want %q", tt.value, got, tt.want)
+			}
+		})
+	}
+}

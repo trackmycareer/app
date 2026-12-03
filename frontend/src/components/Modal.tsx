@@ -7,16 +7,27 @@ interface ModalProps {
   open: boolean;
   onClose: () => void;
   title: string;
+  // Short explanatory text, read out with the title when the dialog opens. Leave
+  // it out for dialogs whose body is a form, so the fields are not read as prose.
+  description?: ReactNode;
   children: ReactNode;
   // Element to focus when the modal opens. Defaults to the first button or input.
   initialFocusRef?: RefObject<HTMLElement | null>;
 }
 
-export function Modal({ open, onClose, title, children, initialFocusRef }: ModalProps) {
+export function Modal({
+  open,
+  onClose,
+  title,
+  description,
+  children,
+  initialFocusRef,
+}: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const previousActiveElement = useRef<Element | null>(null);
   const titleId = useId();
+  const descriptionId = useId();
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
@@ -97,6 +108,7 @@ export function Modal({ open, onClose, title, children, initialFocusRef }: Modal
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-describedby={description ? descriptionId : undefined}
         className="animate-scale-in w-full max-w-lg rounded-[var(--radius-xl)] border
           border-[var(--border-default)] bg-[var(--bg-surface)] shadow-xl"
       >
@@ -117,7 +129,14 @@ export function Modal({ open, onClose, title, children, initialFocusRef }: Modal
             <CloseIcon width={18} height={18} />
           </button>
         </div>
-        <div className="p-5">{children}</div>
+        <div className="p-5">
+          {description && (
+            <p id={descriptionId} className="mb-6 text-sm text-[var(--text-secondary)]">
+              {description}
+            </p>
+          )}
+          {children}
+        </div>
       </div>
     </div>,
     document.body,

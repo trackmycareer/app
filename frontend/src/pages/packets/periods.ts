@@ -22,7 +22,7 @@ export interface CustomErrors {
 
 /** Open-ended jobs that have already started. A future start would give an inverted range. */
 export function currentJobs(jobs: Job[], today: string): Job[] {
-  return jobs.filter((j) => j.end_date === null && j.start_date <= today);
+  return jobs.filter((j) => !j.end_date && j.start_date <= today);
 }
 
 /** From the later of the job start and 12 months ago, to today. */
@@ -85,9 +85,7 @@ export function resolveRange(
 
 /** Jobs whose dates overlap the range. */
 export function overlappingJobs(jobs: Job[], range: DateRange): Job[] {
-  return jobs.filter(
-    (j) => j.start_date <= range.to && (j.end_date === null || j.end_date >= range.from),
-  );
+  return jobs.filter((j) => j.start_date <= range.to && (!j.end_date || j.end_date >= range.from));
 }
 
 export function joinNames(names: string[]): string {

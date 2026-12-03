@@ -2,13 +2,14 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import type { FormEvent } from "react";
 import { useParams, useNavigate } from "react-router";
 import { Topbar } from "@/components/Topbar";
-import { Button } from "@/components/Button";
 import { TextInput } from "@/components/TextInput";
 import { Select } from "@/components/Select";
-import { CurrencyAutocomplete } from "@/components/CurrencyAutocomplete";
 import { JobOptionGroups } from "@/components/JobOptionGroups";
 import { Notice } from "@/components/Notice";
+import { SavingFields } from "@/components/SavingFields";
 import { SpinnerIcon } from "@/components/icons";
+import { FormActionBar } from "@/components/FormActionBar";
+import { UnsavedChangesModal } from "@/components/UnsavedChangesModal";
 import { CATEGORY_OPTIONS } from "@/components/CategoryBadge";
 import {
   useWinQuery,
@@ -17,27 +18,12 @@ import {
 } from "@/hooks/queries/useWinsQuery";
 import { useTagsQuery } from "@/hooks/queries/useTagsQuery";
 import { useJobsQuery } from "@/hooks/queries/useJobsQuery";
+import { useSavingFields } from "@/hooks/useSavingFields";
+import { idSet, useFormSnapshot } from "@/hooks/useFormSnapshot";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { findCoveringJob } from "@/lib/jobs";
-import { minorToMajor } from "@/lib/money";
-import type { SavingPeriod } from "@/types";
 
 const SAVING_REMOVAL_MESSAGE = "The saving will be removed when you save.";
-const SAVING_AMOUNT_ID = "saving-amount";
-const SAVING_CURRENCY_ID = "saving-currency";
-// 100,000,000,000 in major units, the largest saving the form accepts.
-const MAX_SAVING_MINOR = 100_000_000_000 * 100;
-const CURRENCY_PATTERN = /^[A-Za-z]{3}$/;
-
-// Accepts "12000", "12,000" and "12,000.50". Parsed from the string rather than
-// through floating point so that "1.005" cannot drift by a penny.
-const AMOUNT_PATTERN = /^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/;
-
-function parseAmountToMinor(text: string): number | null {
-  if (!AMOUNT_PATTERN.test(text)) return null;
-  const [whole, fraction = ""] = text.replace(/,/g, "").split(".");
-  const minor = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
-  return Number.isSafeInteger(minor) ? minor : null;
-}
 
 function todayISO(): string {
   return new Date().toISOString().slice(0, 10);
@@ -50,7 +36,7 @@ export default function WinForm() {
 
   const { data: existingWin, isLoading: isLoadingWin } = useWinQuery(id ?? "");
   const { data: tags } = useTagsQuery();
-  const { data: jobs } = useJobsQuery();
+  const { data: jobs, isError: jobsFailed } = useJobsQuery();
   const createMutation = useCreateWinMutation();
   const updateMutation = useUpdateWinMutation();
 
@@ -62,11 +48,8 @@ export default function WinForm() {
   const [titleError, setTitleError] = useState("");
   const [jobId, setJobId] = useState("");
   const [jobChosenManually, setJobChosenManually] = useState(false);
-  const [savingAmount, setSavingAmount] = useState("");
-  const [savingCurrency, setSavingCurrency] = useState("GBP");
-  const [savingPeriod, setSavingPeriod] = useState<SavingPeriod>("one_off");
-  const [savingError, setSavingError] = useState("");
-  const [currencyError, setCurrencyError] = useState("");
+  const saving = useSavingFields("win-form");
+  const { populate: populateSaving, validate: validateSaving, reset: resetSaving } = saving;
   const [populated, setPopulated] = useState(false);
 
   // New wins follow the date to a role until the user picks one themselves.
@@ -84,6 +67,39 @@ export default function WinForm() {
   const savingWillBeRemoved =
     isEditing && populated && !isCostSaving && existingWin?.saving_minor != null;
 
+  // The role suggested from the date is not an edit, only a choice that differs
+  // from it. Wrapping the choice keeps an explicit "None" distinct from no choice.
+  const { dirty } = useFormSnapshot(
+    {
+      title,
+      description,
+      occurredOn,
+      category,
+      tagIds: idSet(selectedTagIds),
+      jobId: isEditing
+        ? effectiveJobId
+        : effectiveJobId === suggestedJobId
+          ? null
+          : { chosen: effectiveJobId },
+      saving: isCostSaving
+        ? {
+            amount: saving.fieldProps.amount,
+            currency: saving.fieldProps.currency,
+            period: saving.fieldProps.period,
+          }
+        : null,
+    },
+    // A failed role list must not switch the guard off for the rest of the form.
+    isEditing ? populated && (!!jobs || jobsFailed) : true,
+  );
+  const { blocker, allowLeave } = useUnsavedChangesGuard(dirty);
+
+  const handleDiscard = useCallback(() => {
+    setTitleError("");
+    resetSaving();
+    setPopulated(false);
+  }, [resetSaving]);
+
   // Populate form when editing an existing win
   useEffect(() => {
     if (isEditing && existingWin && !populated) {
@@ -93,14 +109,10 @@ export default function WinForm() {
       setCategory(existingWin.category);
       setSelectedTagIds(existingWin.tags.map((t) => t.id));
       setJobId(existingWin.job_id ?? "");
-      if (existingWin.saving_minor != null) {
-        setSavingAmount(String(minorToMajor(existingWin.saving_minor)));
-      }
-      setSavingCurrency(existingWin.saving_currency ?? "GBP");
-      setSavingPeriod(existingWin.saving_period ?? "one_off");
+      populateSaving(existingWin);
       setPopulated(true);
     }
-  }, [isEditing, existingWin, populated]);
+  }, [isEditing, existingWin, populated, populateSaving]);
 
   const handleTagToggle = useCallback((tagId: string) => {
     setSelectedTagIds((prev) =>
@@ -118,33 +130,11 @@ export default function WinForm() {
       }
       setTitleError("");
 
-      // The amount is optional, but anything entered must be a valid figure above zero.
-      // The currency only matters once there is an amount to attach it to.
-      const amountText = savingAmount.trim();
-      const currencyText = savingCurrency.trim();
-      let savingMinor: number | null = null;
-      let amountProblem = "";
-      let currencyProblem = "";
-      if (isCostSaving && amountText) {
-        savingMinor = parseAmountToMinor(amountText);
-        if (savingMinor === null) {
-          amountProblem = "Enter an amount such as 12000 or 12,000.50.";
-        } else if (savingMinor < 1) {
-          amountProblem = "Enter an amount greater than 0.";
-        } else if (savingMinor > MAX_SAVING_MINOR) {
-          amountProblem = "Enter an amount of 100,000,000,000 or less.";
-        }
-        if (!CURRENCY_PATTERN.test(currencyText)) {
-          currencyProblem = "Enter a 3-letter currency code, such as GBP.";
-        }
-      }
-      setSavingError(amountProblem);
-      setCurrencyError(currencyProblem);
-      if (amountProblem || currencyProblem) {
-        document.getElementById(amountProblem ? SAVING_AMOUNT_ID : SAVING_CURRENCY_ID)?.focus();
+      const savingResult = validateSaving(isCostSaving);
+      if (!savingResult.ok) {
+        document.getElementById(savingResult.focusId)?.focus();
         return;
       }
-      const hasSaving = savingMinor !== null;
 
       const payload = {
         title: trimmed,
@@ -155,17 +145,17 @@ export default function WinForm() {
         // Always sent so that deselecting every tag on edit clears them.
         tag_ids: selectedTagIds,
         job_id: effectiveJobId || null,
-        saving_minor: savingMinor,
-        saving_currency: hasSaving ? currencyText.toUpperCase() : null,
-        saving_period: hasSaving ? savingPeriod : null,
+        ...savingResult.payload,
       };
 
+      const onSuccess = () => {
+        allowLeave();
+        navigate("/wins");
+      };
       if (isEditing && id) {
-        updateMutation.mutate({ id, data: payload }, { onSuccess: () => navigate("/wins") });
+        updateMutation.mutate({ id, data: payload }, { onSuccess });
       } else {
-        createMutation.mutate(payload, {
-          onSuccess: () => navigate("/wins"),
-        });
+        createMutation.mutate(payload, { onSuccess });
       }
     },
     [
@@ -174,9 +164,7 @@ export default function WinForm() {
       occurredOn,
       category,
       selectedTagIds,
-      savingAmount,
-      savingCurrency,
-      savingPeriod,
+      validateSaving,
       isCostSaving,
       effectiveJobId,
       isEditing,
@@ -184,6 +172,7 @@ export default function WinForm() {
       createMutation,
       updateMutation,
       navigate,
+      allowLeave,
     ],
   );
 
@@ -260,49 +249,7 @@ export default function WinForm() {
             </Select>
           </div>
 
-          {isCostSaving && (
-            <fieldset>
-              <legend className="mb-1.5 text-sm font-medium text-[var(--text-secondary)]">
-                Cost saving
-              </legend>
-              <p id="saving-hint" className="mb-3 text-xs text-[var(--text-secondary)]">
-                Optional. Use the figure you would quote in a review.
-              </p>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 sm:items-start">
-                <TextInput
-                  id={SAVING_AMOUNT_ID}
-                  label="Amount saved"
-                  type="text"
-                  inputMode="decimal"
-                  aria-describedby="saving-hint"
-                  value={savingAmount}
-                  onChange={(e) => {
-                    setSavingAmount(e.target.value);
-                    if (savingError) setSavingError("");
-                  }}
-                  error={savingError}
-                />
-                <CurrencyAutocomplete
-                  id={SAVING_CURRENCY_ID}
-                  label="Currency"
-                  value={savingCurrency}
-                  onChange={(value) => {
-                    setSavingCurrency(value);
-                    if (currencyError) setCurrencyError("");
-                  }}
-                  error={currencyError}
-                />
-                <Select
-                  label="How often"
-                  value={savingPeriod}
-                  onChange={(e) => setSavingPeriod(e.target.value as SavingPeriod)}
-                >
-                  <option value="one_off">One-off</option>
-                  <option value="annual">Per year</option>
-                </Select>
-              </div>
-            </fieldset>
-          )}
+          {isCostSaving && <SavingFields {...saving.fieldProps} />}
 
           {/* One always-mounted status region, so the warning is announced once when it appears. */}
           <div role="status" aria-live="polite" aria-atomic="true">
@@ -359,21 +306,17 @@ export default function WinForm() {
             </fieldset>
           )}
 
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => navigate("/wins")}
-              disabled={isPending}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" loading={isPending}>
-              {isEditing ? "Save changes" : "Create win"}
-            </Button>
-          </div>
+          <FormActionBar
+            dirty={dirty}
+            saving={isPending}
+            mode={isEditing ? "edit" : "create"}
+            submitLabel="Create win"
+            onDiscard={handleDiscard}
+            onCancel={() => navigate("/wins")}
+          />
         </form>
       </div>
+      <UnsavedChangesModal blocker={blocker} />
     </>
   );
 }

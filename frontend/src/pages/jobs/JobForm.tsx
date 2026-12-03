@@ -4,13 +4,16 @@ import { useParams, useNavigate, useLocation } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Topbar } from "@/components/Topbar";
-import { Button } from "@/components/Button";
 import { TextInput } from "@/components/TextInput";
 import { CompanyAutocomplete } from "@/components/CompanyAutocomplete";
 import { JobTitleAutocomplete } from "@/components/JobTitleAutocomplete";
 import { LocationAutocomplete } from "@/components/LocationAutocomplete";
 import { Select } from "@/components/Select";
 import { SpinnerIcon } from "@/components/icons";
+import { FormActionBar } from "@/components/FormActionBar";
+import { UnsavedChangesModal } from "@/components/UnsavedChangesModal";
+import { useFormSnapshot } from "@/hooks/useFormSnapshot";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import {
   useJobQuery,
   useCreateJobMutation,
@@ -59,7 +62,9 @@ export default function JobForm() {
   const prefill = (routerLocation.state ?? null) as { company?: string; title?: string } | null;
 
   const { data: existingJob, isLoading: isLoadingJob } = useJobQuery(id ?? "");
-  const { data: existingComp } = useCompensationQuery({ enabled: isEditing });
+  const { data: existingComp, isError: compFailed } = useCompensationQuery({
+    enabled: isEditing,
+  });
   const createMutation = useCreateJobMutation();
   const updateMutation = useUpdateJobMutation();
   const queryClient = useQueryClient();
@@ -93,6 +98,36 @@ export default function JobForm() {
     setCompErrorKeys((prev) => (prev.length ? [] : prev));
   }, []);
 
+  // Blank new pay rows are skipped on save, so adding one is not an edit.
+  // Row keys are React identities, not values.
+  const { dirty } = useFormSnapshot(
+    {
+      company,
+      title,
+      startDate,
+      endDate: currentlyWorking ? "" : endDate,
+      currentlyWorking,
+      employmentType,
+      transitionType,
+      location,
+      workMode,
+      responsibilities,
+      notes,
+      comp: compEntries.filter((d) => !isBlankNewDraft(d)).map((d) => ({ ...d, key: "" })),
+    },
+    isEditing ? populated && compPopulated : true,
+  );
+  const { blocker, allowLeave } = useUnsavedChangesGuard(dirty);
+
+  const handleDiscard = useCallback(() => {
+    setCompanyError("");
+    setTitleError("");
+    setStartDateError("");
+    setCompErrorKeys([]);
+    setPopulated(false);
+    setCompPopulated(false);
+  }, []);
+
   // Populate form when editing
   useEffect(() => {
     if (isEditing && existingJob && !populated) {
@@ -116,15 +151,16 @@ export default function JobForm() {
     }
   }, [isEditing, existingJob, populated]);
 
-  // Load this role's existing compensation history once, when editing.
+  // Load this role's existing compensation history once, when editing. If it
+  // fails to load, the section starts empty so the rest of the form is still guarded.
   useEffect(() => {
-    if (isEditing && existingComp && !compPopulated) {
-      const mine = existingComp.filter((c) => c.job_id === id);
+    if (isEditing && !compPopulated && (existingComp || compFailed)) {
+      const mine = existingComp?.filter((c) => c.job_id === id) ?? [];
       setCompEntries(mine.map(draftFromCompensation));
       setOriginalCompIds(mine.map((c) => c.id));
       setCompPopulated(true);
     }
-  }, [isEditing, existingComp, id, compPopulated]);
+  }, [isEditing, existingComp, compFailed, id, compPopulated]);
 
   // After the job is saved, reconcile its compensation entries: update existing
   // rows, create new ones, and delete rows the user removed. The job is already
@@ -228,6 +264,7 @@ export default function JobForm() {
           jobId = created.id;
         }
         await syncCompensation(jobId);
+        allowLeave();
         navigate("/jobs");
       } catch {
         // Job mutation failures are surfaced by the axios response interceptor.
@@ -254,6 +291,7 @@ export default function JobForm() {
       navigate,
       compEntries,
       syncCompensation,
+      allowLeave,
     ],
   );
 
@@ -380,7 +418,7 @@ export default function JobForm() {
               value={workMode}
               onChange={(e) => setWorkMode(e.target.value)}
             >
-              <option value="onsite">Onsite</option>
+              <option value="onsite">On-site</option>
               <option value="hybrid">Hybrid</option>
               <option value="remote">Remote</option>
             </Select>
@@ -435,21 +473,17 @@ export default function JobForm() {
             />
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => navigate("/jobs")}
-              disabled={isPending}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" loading={isPending}>
-              {isEditing ? "Save changes" : "Add role"}
-            </Button>
-          </div>
+          <FormActionBar
+            dirty={dirty}
+            saving={isPending}
+            mode={isEditing ? "edit" : "create"}
+            submitLabel="Add role"
+            onDiscard={handleDiscard}
+            onCancel={() => navigate("/jobs")}
+          />
         </form>
       </div>
+      <UnsavedChangesModal blocker={blocker} />
     </>
   );
 }

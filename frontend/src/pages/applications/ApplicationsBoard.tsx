@@ -237,11 +237,8 @@ export default function ApplicationsBoard() {
         open={!!acceptTarget}
         onClose={() => setAcceptTarget(null)}
         title="Application accepted"
+        description={`Add ${acceptTarget?.title} at ${acceptTarget?.company} to your Career Timeline? You can set the start date and other details on the next screen.`}
       >
-        <p className="mb-6 text-sm text-[var(--text-secondary)]">
-          Add {acceptTarget?.title} at {acceptTarget?.company} to your Career Timeline? You can set
-          the start date and other details on the next screen.
-        </p>
         <div className="flex justify-end gap-3">
           <Button variant="secondary" onClick={() => setAcceptTarget(null)}>
             Not now

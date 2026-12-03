@@ -6,16 +6,7 @@ import { ConfirmModal } from "@/components/ConfirmModal";
 import { BriefcaseIcon, SpinnerIcon } from "@/components/icons";
 import { useJobsQuery, useDeleteJobMutation } from "@/hooks/queries/useJobsQuery";
 import type { Job } from "@/types";
-
-const EMPLOYMENT_TYPE_LABELS: Record<string, string> = {
-  full_time: "Full-time",
-  part_time: "Part-time",
-  contract: "Contract",
-  freelance: "Freelance",
-  internship: "Internship",
-  education: "Education",
-  volunteer: "Volunteer",
-};
+import { employmentTypeLabel } from "@/lib/jobs";
 
 const TRANSITION_TYPE_LABELS: Record<string, string> = {
   promotion: "Promotion",
@@ -195,7 +186,7 @@ export default function JobsList() {
                               bg-[var(--bg-elevated)] px-2 py-0.5 text-xs font-medium
                               text-[var(--text-secondary)]"
                           >
-                            {EMPLOYMENT_TYPE_LABELS[job.employment_type] ?? job.employment_type}
+                            {employmentTypeLabel(job.employment_type)}
                           </span>
 
                           {/* Location */}

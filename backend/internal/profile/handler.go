@@ -62,6 +62,7 @@ type visibilityConfig struct {
 	Certifications bool `json:"certifications"`
 	Skills         bool `json:"skills"`
 	Wins           bool `json:"wins"`
+	Badges         bool `json:"badges"`
 }
 
 func parseVisibility(raw json.RawMessage) visibilityConfig {
@@ -364,20 +365,20 @@ func (h *Handler) buildPublicProfile(c *gin.Context, u user.User) (*publicProfil
 	}
 	level, levelTitle := gamification.LevelForPoints(points.TotalPoints)
 
-	// Fetch earned badges (always visible).
-	allBadges, err := h.gamificationRepo.ListBadgesWithEarnedStatus(ctx, u.ID)
-	if err != nil {
-		response.InternalError(c, err)
-		return nil, err
-	}
-	var earnedBadges []gamification.Badge
-	for _, b := range allBadges {
-		if b.Earned {
-			earnedBadges = append(earnedBadges, b)
+	// Earned badges, only when the user has chosen to show them. An empty list
+	// (rather than omitting the key) keeps the response shape stable.
+	earnedBadges := []gamification.Badge{}
+	if vis.Badges {
+		allBadges, err := h.gamificationRepo.ListBadgesWithEarnedStatus(ctx, u.ID)
+		if err != nil {
+			response.InternalError(c, err)
+			return nil, err
 		}
-	}
-	if earnedBadges == nil {
-		earnedBadges = []gamification.Badge{}
+		for _, b := range allBadges {
+			if b.Earned {
+				earnedBadges = append(earnedBadges, b)
+			}
+		}
 	}
 
 	linkedAccounts, err := h.linkedAccountService.ListPublicByUser(ctx, u.ID)

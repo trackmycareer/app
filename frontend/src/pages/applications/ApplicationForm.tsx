@@ -2,13 +2,16 @@ import { useState, useEffect, useCallback } from "react";
 import type { FormEvent } from "react";
 import { useParams, useNavigate } from "react-router";
 import { Topbar } from "@/components/Topbar";
-import { Button } from "@/components/Button";
 import { TextInput } from "@/components/TextInput";
 import { Select } from "@/components/Select";
 import { CompanyAutocomplete } from "@/components/CompanyAutocomplete";
 import { JobTitleAutocomplete } from "@/components/JobTitleAutocomplete";
 import { LocationAutocomplete } from "@/components/LocationAutocomplete";
 import { SpinnerIcon } from "@/components/icons";
+import { FormActionBar } from "@/components/FormActionBar";
+import { UnsavedChangesModal } from "@/components/UnsavedChangesModal";
+import { useFormSnapshot } from "@/hooks/useFormSnapshot";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import {
   useApplicationQuery,
   useCreateApplicationMutation,
@@ -40,6 +43,18 @@ export default function ApplicationForm() {
   const [companyError, setCompanyError] = useState("");
   const [titleError, setTitleError] = useState("");
   const [populated, setPopulated] = useState(false);
+
+  const { dirty } = useFormSnapshot(
+    { company, title, status, appliedDate, location, workMode, jobUrl, source, salary, notes },
+    isEditing ? populated : true,
+  );
+  const { blocker, allowLeave } = useUnsavedChangesGuard(dirty);
+
+  const handleDiscard = useCallback(() => {
+    setCompanyError("");
+    setTitleError("");
+    setPopulated(false);
+  }, []);
 
   useEffect(() => {
     if (isEditing && existing && !populated) {
@@ -94,13 +109,14 @@ export default function ApplicationForm() {
         notes: notes.trim() || null,
       };
 
+      const onSuccess = () => {
+        allowLeave();
+        navigate("/applications");
+      };
       if (isEditing && id) {
-        updateMutation.mutate(
-          { id, data: payload },
-          { onSuccess: () => navigate("/applications") },
-        );
+        updateMutation.mutate({ id, data: payload }, { onSuccess });
       } else {
-        createMutation.mutate(payload, { onSuccess: () => navigate("/applications") });
+        createMutation.mutate(payload, { onSuccess });
       }
     },
     [
@@ -119,6 +135,7 @@ export default function ApplicationForm() {
       createMutation,
       updateMutation,
       navigate,
+      allowLeave,
     ],
   );
 
@@ -203,7 +220,7 @@ export default function ApplicationForm() {
               onChange={(e) => setWorkMode(e.target.value)}
             >
               <option value="">Not specified</option>
-              <option value="onsite">Onsite</option>
+              <option value="onsite">On-site</option>
               <option value="hybrid">Hybrid</option>
               <option value="remote">Remote</option>
             </Select>
@@ -254,21 +271,17 @@ export default function ApplicationForm() {
             />
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => navigate("/applications")}
-              disabled={isPending}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" loading={isPending}>
-              {isEditing ? "Save changes" : "Add application"}
-            </Button>
-          </div>
+          <FormActionBar
+            dirty={dirty}
+            saving={isPending}
+            mode={isEditing ? "edit" : "create"}
+            submitLabel="Add application"
+            onDiscard={handleDiscard}
+            onCancel={() => navigate("/applications")}
+          />
         </form>
       </div>
+      <UnsavedChangesModal blocker={blocker} />
     </>
   );
 }

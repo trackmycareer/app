@@ -33,3 +33,29 @@ export function findCoveringJob(jobs: Job[], date: string): Job | null {
   );
   return matches.length === 1 ? matches[0] : null;
 }
+
+export const EMPLOYMENT_TYPE_LABELS: Record<string, string> = {
+  full_time: "Full-time",
+  part_time: "Part-time",
+  contract: "Contract",
+  freelance: "Freelance",
+  internship: "Internship",
+  education: "Education",
+  volunteer: "Volunteer",
+};
+
+export const WORK_MODE_LABELS: Record<string, string> = {
+  onsite: "On-site",
+  hybrid: "Hybrid",
+  remote: "Remote",
+};
+
+// Unknown values (for example from an older import) fall back to the raw value
+// rather than disappearing.
+export function employmentTypeLabel(value: string): string {
+  return EMPLOYMENT_TYPE_LABELS[value] ?? value;
+}
+
+export function workModeLabel(value: string): string {
+  return WORK_MODE_LABELS[value] ?? value;
+}

@@ -21,8 +21,7 @@ export function ConfirmModal({
   loading = false,
 }: ConfirmModalProps) {
   return (
-    <Modal open={open} onClose={onClose} title={title}>
-      <p className="mb-6 text-sm text-[var(--text-secondary)]">{message}</p>
+    <Modal open={open} onClose={onClose} title={title} description={message}>
       <div className="flex justify-end gap-3">
         <Button variant="secondary" onClick={onClose} disabled={loading}>
           Cancel

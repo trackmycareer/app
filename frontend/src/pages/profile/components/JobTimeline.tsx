@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Job } from "@/types";
+import { employmentTypeLabel, workModeLabel } from "@/lib/jobs";
 
 interface JobTimelineProps {
   jobs: Job[];
@@ -8,11 +9,11 @@ interface JobTimelineProps {
 function JobMeta({ job }: { job: Job }) {
   const parts: string[] = [];
   if (job.location) parts.push(job.location);
-  if (job.work_mode) parts.push(job.work_mode);
-  if (job.employment_type) parts.push(job.employment_type);
+  if (job.work_mode) parts.push(workModeLabel(job.work_mode));
+  if (job.employment_type) parts.push(employmentTypeLabel(job.employment_type));
   if (parts.length === 0) return null;
 
-  return <p className="mt-0.5 text-xs text-[var(--text-tertiary)]">{parts.join(" · ")}</p>;
+  return <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{parts.join(" · ")}</p>;
 }
 
 function Responsibilities({ text }: { text: string }) {
@@ -59,7 +60,7 @@ export function JobTimeline({ jobs }: JobTimelineProps) {
               <p className="text-xs text-[var(--text-secondary)]">{job.company}</p>
               <JobMeta job={job} />
             </div>
-            <span className="shrink-0 text-xs text-[var(--text-tertiary)]">
+            <span className="shrink-0 text-xs text-[var(--text-secondary)]">
               {new Date(job.start_date).toLocaleDateString("en-GB", {
                 month: "short",
                 year: "numeric",

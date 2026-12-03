@@ -2,11 +2,14 @@ import { useState, useEffect, useCallback } from "react";
 import type { FormEvent } from "react";
 import { useParams, useNavigate, Link } from "react-router";
 import { Topbar } from "@/components/Topbar";
-import { Button } from "@/components/Button";
 import { TextInput } from "@/components/TextInput";
 import { Select } from "@/components/Select";
 import { CurrencyAutocomplete } from "@/components/CurrencyAutocomplete";
 import { SpinnerIcon } from "@/components/icons";
+import { FormActionBar } from "@/components/FormActionBar";
+import { UnsavedChangesModal } from "@/components/UnsavedChangesModal";
+import { useFormSnapshot } from "@/hooks/useFormSnapshot";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { useJobsQuery } from "@/hooks/queries/useJobsQuery";
 import {
   useCompensationEntryQuery,
@@ -59,6 +62,19 @@ export default function CompensationForm() {
   const [dateError, setDateError] = useState("");
   const [amountError, setAmountError] = useState("");
   const [populated, setPopulated] = useState(false);
+
+  const { dirty } = useFormSnapshot(
+    { jobId, effectiveDate, currency, payBasis, base, bonus, equity, other, note },
+    isEditing ? populated : true,
+  );
+  const { blocker, allowLeave } = useUnsavedChangesGuard(dirty);
+
+  const handleDiscard = useCallback(() => {
+    setJobError("");
+    setDateError("");
+    setAmountError("");
+    setPopulated(false);
+  }, []);
 
   useEffect(() => {
     if (isEditing && existing && !populated) {
@@ -136,13 +152,14 @@ export default function CompensationForm() {
         },
       };
 
+      const onSuccess = () => {
+        allowLeave();
+        navigate("/compensation");
+      };
       if (isEditing && id) {
-        updateMutation.mutate(
-          { id, data: payload },
-          { onSuccess: () => navigate("/compensation") },
-        );
+        updateMutation.mutate({ id, data: payload }, { onSuccess });
       } else {
-        createMutation.mutate(payload, { onSuccess: () => navigate("/compensation") });
+        createMutation.mutate(payload, { onSuccess });
       }
     },
     [
@@ -160,6 +177,7 @@ export default function CompensationForm() {
       createMutation,
       updateMutation,
       navigate,
+      allowLeave,
     ],
   );
 
@@ -357,22 +375,18 @@ export default function CompensationForm() {
               Compensation is private and encrypted. It never appears on your public profile.
             </p>
 
-            <div className="flex items-center justify-end gap-3 pt-2">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => navigate("/compensation")}
-                disabled={isPending}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" loading={isPending}>
-                {isEditing ? "Save changes" : "Add entry"}
-              </Button>
-            </div>
+            <FormActionBar
+              dirty={dirty}
+              saving={isPending}
+              mode={isEditing ? "edit" : "create"}
+              submitLabel="Add entry"
+              onDiscard={handleDiscard}
+              onCancel={() => navigate("/compensation")}
+            />
           </form>
         )}
       </div>
+      <UnsavedChangesModal blocker={blocker} />
     </>
   );
 }

@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { useBlocker, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/Button";
 import { LiveRegion } from "@/components/LiveRegion";
-import { Modal } from "@/components/Modal";
 import { Notice } from "@/components/Notice";
 import { TextInput } from "@/components/TextInput";
+import { UnsavedChangesModal } from "@/components/UnsavedChangesModal";
 import { useAnnouncer } from "@/hooks/useAnnouncer";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import {
   useCreatePacketMutation,
   usePacketSourceQuery,
@@ -96,7 +97,6 @@ export function BuilderWorkspace(props: BuilderWorkspaceProps) {
   const customToRef = useRef<HTMLInputElement>(null);
   const refreshNoticeRef = useRef<HTMLDivElement>(null);
   const focusRefreshNotice = useRef(false);
-  const allowLeave = useRef(false);
   const refreshedOnLoad = useRef(false);
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ edit: null, preview: null });
 
@@ -218,21 +218,7 @@ export function BuilderWorkspace(props: BuilderWorkspaceProps) {
     return () => document.documentElement.classList.remove(...classes);
   }, []);
 
-  useEffect(() => {
-    if (!state.dirty) return;
-    const handler = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", handler);
-    return () => window.removeEventListener("beforeunload", handler);
-  }, [state.dirty]);
-
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      state.dirty && !allowLeave.current && currentLocation.pathname !== nextLocation.pathname,
-  );
-  const stayRef = useRef<HTMLButtonElement>(null);
+  const { blocker, allowLeave } = useUnsavedChangesGuard(state.dirty);
 
   /* -------------------------------- derived -------------------------------- */
 
@@ -355,7 +341,7 @@ export function BuilderWorkspace(props: BuilderWorkspaceProps) {
 
     const onSuccess = (saved: PacketDetail) => {
       dispatch({ type: "saved" });
-      allowLeave.current = true;
+      allowLeave();
       if (isEdit) {
         toast.success(
           saved.links.active > 0
@@ -577,24 +563,10 @@ export function BuilderWorkspace(props: BuilderWorkspaceProps) {
         onCancel={() => navigate(packet ? `/packets/${packet.id}` : "/packets")}
       />
 
-      <Modal
-        open={blocker.state === "blocked"}
-        onClose={() => blocker.reset?.()}
-        title="Leave without saving?"
-        initialFocusRef={stayRef}
-      >
-        <p className="mb-6 text-sm text-[var(--text-secondary)]">
-          Your changes to this packet have not been saved.
-        </p>
-        <div className="flex justify-end gap-3">
-          <Button ref={stayRef} type="button" variant="secondary" onClick={() => blocker.reset?.()}>
-            Stay
-          </Button>
-          <Button type="button" variant="danger" onClick={() => blocker.proceed?.()}>
-            Leave without saving
-          </Button>
-        </div>
-      </Modal>
+      <UnsavedChangesModal
+        blocker={blocker}
+        description="Your changes to this packet have not been saved."
+      />
     </form>
   );
 }

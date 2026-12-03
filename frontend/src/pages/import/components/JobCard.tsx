@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import type { JobPreview } from "@/types";
+import { employmentTypeLabel } from "@/lib/jobs";
 import { CloseIcon } from "@/components/icons";
 
 interface JobCardProps {
@@ -36,7 +37,7 @@ export function JobCard({ job, index, onRemove }: JobCardProps) {
               className="inline-flex items-center rounded-full bg-[var(--bg-surface)] px-2 py-0.5
                 text-xs font-medium text-[var(--text-secondary)]"
             >
-              {job.employment_type}
+              {employmentTypeLabel(job.employment_type)}
             </span>
           )}
           {job.location && (

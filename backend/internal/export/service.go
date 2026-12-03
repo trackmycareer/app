@@ -549,12 +549,12 @@ func (s *Service) ExportMarkdown(ctx context.Context, userID uuid.UUID) (string,
 			}
 			b.WriteString(fmt.Sprintf("### %s at %s\n\n", j.Title, j.Company))
 			b.WriteString(fmt.Sprintf("**Period:** %s\n", dateRange))
-			b.WriteString(fmt.Sprintf("**Type:** %s\n", j.EmploymentType))
+			b.WriteString(fmt.Sprintf("**Type:** %s\n", labelOr(employmentTypeLabels, j.EmploymentType)))
 			if j.Location != nil && *j.Location != "" {
 				b.WriteString(fmt.Sprintf("**Location:** %s\n", *j.Location))
 			}
 			if j.WorkMode != "" && j.WorkMode != "onsite" {
-				b.WriteString(fmt.Sprintf("**Work mode:** %s\n", j.WorkMode))
+				b.WriteString(fmt.Sprintf("**Work mode:** %s\n", labelOr(workModeLabels, j.WorkMode)))
 			}
 			if j.Responsibilities != nil && *j.Responsibilities != "" {
 				b.WriteString(fmt.Sprintf("\n%s\n", *j.Responsibilities))
@@ -665,6 +665,32 @@ var currencySymbols = map[string]string{
 // "£12,000 a year" or "€1,250.50". Amounts are minor units with two decimal
 // places, matching how the frontend enters them. It returns "" when there is
 // no saving to show.
+// Human labels for the stored enum values, matching the frontend's lib/jobs.ts.
+var (
+	employmentTypeLabels = map[string]string{
+		"full_time":  "Full-time",
+		"part_time":  "Part-time",
+		"contract":   "Contract",
+		"freelance":  "Freelance",
+		"internship": "Internship",
+		"education":  "Education",
+		"volunteer":  "Volunteer",
+	}
+	workModeLabels = map[string]string{
+		"onsite": "On-site",
+		"hybrid": "Hybrid",
+		"remote": "Remote",
+	}
+)
+
+// labelOr falls back to the stored value so an unexpected one is still exported.
+func labelOr(labels map[string]string, value string) string {
+	if l, ok := labels[value]; ok {
+		return l
+	}
+	return value
+}
+
 func formatSaving(minor *int64, currency, period *string) string {
 	if minor == nil || *minor <= 0 {
 		return ""

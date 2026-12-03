@@ -7,6 +7,10 @@ import { TextInput } from "@/components/TextInput";
 import { Select } from "@/components/Select";
 import { SkillAutocomplete } from "@/components/SkillAutocomplete";
 import { SpinnerIcon, CloseIcon } from "@/components/icons";
+import { FormActionBar } from "@/components/FormActionBar";
+import { UnsavedChangesModal } from "@/components/UnsavedChangesModal";
+import { useFormSnapshot } from "@/hooks/useFormSnapshot";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import {
   useSkillQuery,
   useCreateSkillMutation,
@@ -76,6 +80,18 @@ export default function SkillForm() {
   const [addEvidenceType, setAddEvidenceType] = useState("win");
   const [addEvidenceId, setAddEvidenceId] = useState("");
 
+  // Evidence is saved as soon as it is linked or removed, so it is not tracked here.
+  const { dirty } = useFormSnapshot(
+    { name, category, proficiency, notes },
+    isEditing ? populated : true,
+  );
+  const { blocker, allowLeave } = useUnsavedChangesGuard(dirty);
+
+  const handleDiscard = useCallback(() => {
+    setNameError("");
+    setPopulated(false);
+  }, []);
+
   // Populate form when editing
   useEffect(() => {
     if (isEditing && existingSkill && !populated) {
@@ -105,15 +121,28 @@ export default function SkillForm() {
         notes: notes.trim() || undefined,
       };
 
+      const onSuccess = () => {
+        allowLeave();
+        navigate("/skills");
+      };
       if (isEditing && id) {
-        updateMutation.mutate({ id, data: payload }, { onSuccess: () => navigate("/skills") });
+        updateMutation.mutate({ id, data: payload }, { onSuccess });
       } else {
-        createMutation.mutate(payload, {
-          onSuccess: () => navigate("/skills"),
-        });
+        createMutation.mutate(payload, { onSuccess });
       }
     },
-    [name, category, proficiency, notes, isEditing, id, createMutation, updateMutation, navigate],
+    [
+      name,
+      category,
+      proficiency,
+      notes,
+      isEditing,
+      id,
+      createMutation,
+      updateMutation,
+      navigate,
+      allowLeave,
+    ],
   );
 
   const handleAddEvidence = useCallback(() => {
@@ -386,21 +415,17 @@ export default function SkillForm() {
             </section>
           )}
 
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => navigate("/skills")}
-              disabled={isPending}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" loading={isPending}>
-              {isEditing ? "Save changes" : "Create skill"}
-            </Button>
-          </div>
+          <FormActionBar
+            dirty={dirty}
+            saving={isPending}
+            mode={isEditing ? "edit" : "create"}
+            submitLabel="Create skill"
+            onDiscard={handleDiscard}
+            onCancel={() => navigate("/skills")}
+          />
         </form>
       </div>
+      <UnsavedChangesModal blocker={blocker} />
     </>
   );
 }

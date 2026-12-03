@@ -107,6 +107,16 @@
   }
 }
 
+/* The topbar is sticky, so without this a field reached by Shift+Tab or a
+   scrolled-to anchor can sit hidden behind it (WCAG 2.4.11). A base-layer rule
+   rather than a class on <html>, because pages toggle classes there and remove
+   them; being in the base layer, page utilities can still override it. */
+@layer base {
+  html {
+    scroll-padding-top: calc(var(--topbar-height) + 1rem);
+  }
+}
+
 body {
   font-family: var(--font-sans);
   background-color: var(--bg-base);

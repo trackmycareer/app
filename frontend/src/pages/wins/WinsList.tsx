@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import type { FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { Topbar } from "@/components/Topbar";
 import { Button } from "@/components/Button";
@@ -9,6 +10,7 @@ import { ConfirmModal } from "@/components/ConfirmModal";
 import { CategoryBadge, CATEGORY_OPTIONS } from "@/components/CategoryBadge";
 import { TagBadge } from "@/components/TagBadge";
 import { JobOptionGroups } from "@/components/JobOptionGroups";
+import { SavingFields } from "@/components/SavingFields";
 import { LiveRegion } from "@/components/LiveRegion";
 import { FileTextIcon, SpinnerIcon, TrophyIcon } from "@/components/icons";
 import {
@@ -19,6 +21,7 @@ import {
 import type { WinListParams } from "@/hooks/queries/useWinsQuery";
 import { useTagsQuery } from "@/hooks/queries/useTagsQuery";
 import { useJobsQuery } from "@/hooks/queries/useJobsQuery";
+import { useSavingFields } from "@/hooks/useSavingFields";
 import { findCoveringJob } from "@/lib/jobs";
 import { formatMoney } from "@/lib/money";
 import type { Win } from "@/types";
@@ -48,6 +51,11 @@ export default function WinsList() {
   const [description, setDescription] = useState("");
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [titleError, setTitleError] = useState("");
+  const [quickJobId, setQuickJobId] = useState("");
+  const [quickJobChosen, setQuickJobChosen] = useState(false);
+  const saving = useSavingFields("quick-add");
+  const { reset: resetSaving, validate: validateSaving } = saving;
+  const isCostSaving = category === "cost_saving";
 
   // Filter state
   const [search, setSearch] = useState("");
@@ -57,9 +65,12 @@ export default function WinsList() {
   // The role filter can change from the select or from a role link on a card, so
   // pagination resets whenever the URL value changes rather than in one handler.
   const [lastFilterJob, setLastFilterJob] = useState(filterJob);
+  // A role picked in quick-add would otherwise outlive the filter it was picked
+  // under, and a new win could land in a role the user is no longer looking at.
   if (lastFilterJob !== filterJob) {
     setLastFilterJob(filterJob);
     setOffset(0);
+    setQuickJobChosen(false);
   }
 
   // Results are only announced once the user has changed a filter, not on first load.
@@ -91,6 +102,13 @@ export default function WinsList() {
   const createMutation = useCreateWinMutation();
   const deleteMutation = useDeleteWinMutation();
 
+  // A win added while filtered by role belongs to that role, otherwise it would
+  // vanish from the list. Without a filter it follows the date, like the full form,
+  // until the user picks a role in the details panel.
+  const suggestedJobId = filterJob || (jobs ? (findCoveringJob(jobs, occurredOn)?.id ?? "") : "");
+  const chosenJobId = quickJobChosen ? quickJobId : suggestedJobId;
+  const effectiveJobId = jobs && !jobs.some((j) => j.id === chosenJobId) ? "" : chosenJobId;
+
   const wins = winsData?.wins ?? [];
   const total = winsData?.total ?? wins.length;
 
@@ -102,7 +120,10 @@ export default function WinsList() {
     setSelectedTagIds([]);
     setShowDetails(false);
     setTitleError("");
-  }, []);
+    setQuickJobId("");
+    setQuickJobChosen(false);
+    resetSaving();
+  }, [resetSaving]);
 
   const handleSubmit = useCallback(
     (e: FormEvent) => {
@@ -113,6 +134,15 @@ export default function WinsList() {
         return;
       }
       setTitleError("");
+
+      const savingResult = validateSaving(isCostSaving);
+      if (!savingResult.ok) {
+        // The saving fields live in the details panel, so open it before focusing.
+        flushSync(() => setShowDetails(true));
+        document.getElementById(savingResult.focusId)?.focus();
+        return;
+      }
+
       createMutation.mutate(
         {
           title: trimmed,
@@ -120,8 +150,8 @@ export default function WinsList() {
           category,
           description: description.trim() || undefined,
           tag_ids: selectedTagIds.length > 0 ? selectedTagIds : undefined,
-          // A win added while filtered by role belongs to that role, otherwise it would vanish from the list.
-          job_id: filterJob || (jobs ? findCoveringJob(jobs, occurredOn)?.id : undefined) || null,
+          job_id: effectiveJobId || null,
+          ...savingResult.payload,
         },
         { onSuccess: resetForm },
       );
@@ -132,8 +162,9 @@ export default function WinsList() {
       category,
       description,
       selectedTagIds,
-      filterJob,
-      jobs,
+      effectiveJobId,
+      isCostSaving,
+      validateSaving,
       createMutation,
       resetForm,
     ],
@@ -201,6 +232,12 @@ export default function WinsList() {
   const hasMore = offset + PAGE_SIZE < total;
   const hasPrevious = offset > 0;
 
+  const submitButton = (
+    <Button type="submit" size="sm" loading={createMutation.isPending}>
+      Record win
+    </Button>
+  );
+
   return (
     <>
       <Topbar title="Wins" />
@@ -251,9 +288,30 @@ export default function WinsList() {
               </div>
             </div>
 
+            {/* The details panel follows its toggle in the DOM so Tab reaches the new
+                fields before the submit button. */}
+            <div className="flex items-center justify-between pt-1">
+              <button
+                type="button"
+                onClick={() => setShowDetails(!showDetails)}
+                aria-expanded={showDetails}
+                aria-controls="quick-add-details"
+                className="text-sm text-[var(--text-secondary)] transition-colors
+                  hover:text-[var(--text-primary)]"
+              >
+                {showDetails
+                  ? "Hide details"
+                  : isCostSaving
+                    ? "Add cost saving and details"
+                    : "Add details"}
+              </button>
+              {!showDetails && submitButton}
+            </div>
+
             {/* Expandable details */}
             {showDetails && (
-              <div className="space-y-3 pt-1">
+              <div id="quick-add-details" className="space-y-3 pt-1">
+                {isCostSaving && <SavingFields {...saving.fieldProps} />}
                 <textarea
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
@@ -266,6 +324,24 @@ export default function WinsList() {
                     transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent-default)]
                     focus:ring-offset-1 focus:ring-offset-[var(--bg-base)]"
                 />
+                {jobs && jobs.length > 0 && (
+                  <Select
+                    label="Role"
+                    hint={
+                      filterJob
+                        ? "Set to the role you are filtering by. Change it if this happened in a different role."
+                        : "Suggested from the date. Change it if this happened in a different role."
+                    }
+                    value={effectiveJobId}
+                    onChange={(e) => {
+                      setQuickJobId(e.target.value);
+                      setQuickJobChosen(true);
+                    }}
+                  >
+                    <option value="">None</option>
+                    <JobOptionGroups jobs={jobs} />
+                  </Select>
+                )}
                 {tags && tags.length > 0 && (
                   <fieldset>
                     <legend className="mb-1.5 text-sm font-medium text-[var(--text-secondary)]">
@@ -299,19 +375,7 @@ export default function WinsList() {
               </div>
             )}
 
-            <div className="flex items-center justify-between pt-1">
-              <button
-                type="button"
-                onClick={() => setShowDetails(!showDetails)}
-                className="text-sm text-[var(--text-tertiary)] transition-colors
-                  hover:text-[var(--text-secondary)]"
-              >
-                {showDetails ? "Hide details" : "Add details"}
-              </button>
-              <Button type="submit" size="sm" loading={createMutation.isPending}>
-                Record win
-              </Button>
-            </div>
+            {showDetails && <div className="flex justify-end pt-1">{submitButton}</div>}
           </form>
         </section>
 
