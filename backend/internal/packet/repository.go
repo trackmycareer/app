@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/trackmycareer/app/pkg/types"
@@ -26,13 +27,23 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool}
 }
 
+// roleLabelSQL is the "Title, Company" label of a jobs row aliased j. The same
+// expression produces the live label and the snapshot saved on write.
+const roleLabelSQL = `j.title || ', ' || j.company`
+
 // Deleted tags are dropped from tag_section_ids on read, keeping the order.
+// The role label prefers the live role and falls back to the saved snapshot
+// once the role is deleted.
 const packetColumns = `p.id, p.user_id, p.title, p.period_preset, p.period_start, p.period_end,
 	p.template,
 	ARRAY(SELECT u.t FROM unnest(p.tag_section_ids) WITH ORDINALITY AS u(t, o)
 		WHERE EXISTS (SELECT 1 FROM tags tg WHERE tg.id = u.t AND tg.user_id = p.user_id)
 		ORDER BY u.o),
-	p.intro, p.goals, p.document, p.created_at, p.updated_at, p.content_updated_at`
+	p.intro, p.goals, p.document, p.created_at, p.updated_at, p.content_updated_at,
+	p.role_job_id,
+	COALESCE(
+		(SELECT ` + roleLabelSQL + ` FROM jobs j WHERE j.id = p.role_job_id AND j.user_id = p.user_id),
+		p.role_label)`
 
 func scanPacket(row pgx.Row) (Packet, error) {
 	var p Packet
@@ -41,6 +52,7 @@ func scanPacket(row pgx.Row) (Packet, error) {
 		&p.ID, &p.UserID, &p.Title, &p.PeriodPreset, &p.PeriodStart, &p.PeriodEnd,
 		&p.Template, &p.TagSectionIDs, &p.Intro, &p.Goals, &doc,
 		&p.CreatedAt, &p.UpdatedAt, &p.ContentUpdatedAt,
+		&p.RoleJobID, &p.RoleLabel,
 	); err != nil {
 		return Packet{}, err
 	}
@@ -199,12 +211,16 @@ func (r *Repository) AddedWinCounts(ctx context.Context, userID uuid.UUID, packe
 	if len(packetIDs) == 0 {
 		return out, nil
 	}
+	// A packet limited to a role only counts that role's wins. When the role
+	// was deleted (role_job_id NULL, snapshot kept) the equality never holds,
+	// so nothing counts rather than every win in the period.
 	rows, err := r.pool.Query(ctx,
 		`SELECT p.id, COUNT(w.id)
 		FROM review_packets p
 		JOIN wins w ON w.user_id = p.user_id
 			AND w.occurred_on BETWEEN p.period_start AND p.period_end
 		WHERE p.user_id = $1 AND p.id = ANY($2)
+			AND ((p.role_job_id IS NULL AND p.role_label IS NULL) OR w.job_id = p.role_job_id)
 			AND NOT EXISTS (
 				SELECT 1 FROM review_packet_items i
 				WHERE i.packet_id = p.id AND i.source_type = 'win' AND i.source_id = w.id
@@ -270,14 +286,15 @@ func (r *Repository) LinkStats(ctx context.Context, userID uuid.UUID, packetIDs 
 
 func (r *Repository) CurrentSources(ctx context.Context, userID uuid.UUID, winIDs, certIDs, skillIDs []uuid.UUID) (CurrentSources, error) {
 	cur := CurrentSources{
-		Wins:   map[uuid.UUID]WinContent{},
-		Certs:  map[uuid.UUID]CertContent{},
-		Skills: map[uuid.UUID]SkillContent{},
+		Wins:     map[uuid.UUID]WinContent{},
+		Certs:    map[uuid.UUID]CertContent{},
+		Skills:   map[uuid.UUID]SkillContent{},
+		WinRoles: map[uuid.UUID]uuid.UUID{},
 	}
 
 	if len(winIDs) > 0 {
 		wins, err := r.queryWins(ctx,
-			`SELECT id, title, description, occurred_on, category FROM wins
+			`SELECT id, title, description, occurred_on, category, job_id FROM wins
 			WHERE user_id = $1 AND id = ANY($2)`,
 			userID, winIDs,
 		)
@@ -292,6 +309,9 @@ func (r *Repository) CurrentSources(ctx context.Context, userID uuid.UUID, winID
 			cur.Wins[w.ID] = WinContent{
 				Title: w.Title, Description: w.Description, OccurredOn: w.OccurredOn,
 				Category: w.Category, Tags: tags,
+			}
+			if w.jobID != nil {
+				cur.WinRoles[w.ID] = *w.jobID
 			}
 		}
 	}
@@ -330,8 +350,8 @@ func (r *Repository) CurrentSources(ctx context.Context, userID uuid.UUID, winID
 	return cur, nil
 }
 
-// queryWins runs a win query (id, title, description, occurred_on, category)
-// whose first argument is the user id, then loads tags for the results.
+// queryWins runs a win query (id, title, description, occurred_on, category,
+// job_id) whose first argument is the user id, then loads tags for the results.
 func (r *Repository) queryWins(ctx context.Context, query string, args ...any) ([]SourceWin, error) {
 	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
@@ -343,7 +363,7 @@ func (r *Repository) queryWins(ctx context.Context, query string, args ...any) (
 	var ids []uuid.UUID
 	for rows.Next() {
 		var w SourceWin
-		if err := rows.Scan(&w.ID, &w.Title, &w.Description, &w.OccurredOn, &w.Category); err != nil {
+		if err := rows.Scan(&w.ID, &w.Title, &w.Description, &w.OccurredOn, &w.Category, &w.jobID); err != nil {
 			return nil, fmt.Errorf("scanning win: %w", err)
 		}
 		w.Tags = []SourceTag{}
@@ -488,15 +508,32 @@ func (r *Repository) UserName(ctx context.Context, userID uuid.UUID) (string, er
 	return name, nil
 }
 
-func (r *Repository) SourceWindow(ctx context.Context, userID uuid.UUID, from, to types.Date, winLimit int) (sourceRows, error) {
+// SourceWindow loads the builder source. A non-nil roleID limits wins, and so
+// the skills derived from them, to that role; it must be one of the user's
+// roles, else ErrRoleNotFound. Certifications are never limited.
+func (r *Repository) SourceWindow(ctx context.Context, userID uuid.UUID, from, to types.Date, roleID *uuid.UUID, winLimit int) (sourceRows, error) {
 	var out sourceRows
 
+	if roleID != nil {
+		var ok bool
+		if err := r.pool.QueryRow(ctx,
+			`SELECT EXISTS (SELECT 1 FROM jobs WHERE id = $1 AND user_id = $2)`,
+			*roleID, userID,
+		).Scan(&ok); err != nil {
+			return out, fmt.Errorf("checking role: %w", err)
+		}
+		if !ok {
+			return out, ErrRoleNotFound
+		}
+	}
+
 	wins, err := r.queryWins(ctx,
-		`SELECT id, title, description, occurred_on, category FROM wins
+		`SELECT id, title, description, occurred_on, category, job_id FROM wins
 		WHERE user_id = $1 AND occurred_on BETWEEN $2 AND $3
+			AND ($5::uuid IS NULL OR job_id = $5::uuid)
 		ORDER BY occurred_on DESC, id
 		LIMIT $4`,
-		userID, from.Time, to.Time, winLimit,
+		userID, from.Time, to.Time, winLimit, roleID,
 	)
 	if err != nil {
 		return out, err
@@ -543,10 +580,21 @@ func (r *Repository) SourceWindow(ctx context.Context, userID uuid.UUID, from, t
 		out.Skills = skills
 	}
 
+	if err := r.pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM wins
+		WHERE user_id = $1 AND occurred_on BETWEEN $2 AND $3 AND job_id IS NULL`,
+		userID, from.Time, to.Time,
+	).Scan(&out.UnlinkedWinCount); err != nil {
+		return out, fmt.Errorf("counting unlinked wins: %w", err)
+	}
+
+	// Limited by role like the wins, so the hint never points at a win the
+	// filtered builder would not show.
 	var latest *time.Time
 	if err := r.pool.QueryRow(ctx,
-		`SELECT MAX(occurred_on) FROM wins WHERE user_id = $1 AND occurred_on < $2`,
-		userID, from.Time,
+		`SELECT MAX(occurred_on) FROM wins
+		WHERE user_id = $1 AND occurred_on < $2 AND ($3::uuid IS NULL OR job_id = $3::uuid)`,
+		userID, from.Time, roleID,
 	).Scan(&latest); err != nil {
 		return out, fmt.Errorf("querying latest earlier win: %w", err)
 	}
@@ -567,15 +615,24 @@ func (r *Repository) CreatePacket(ctx context.Context, p *Packet, items []Item) 
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	// The role guard and label snapshot read jobs in the same statement as the
+	// insert, so a role cannot be swapped or another user's role linked in
+	// between. No row back means the guard failed.
 	err = tx.QueryRow(ctx,
 		`INSERT INTO review_packets
 			(id, user_id, title, period_preset, period_start, period_end, template,
-			 tag_section_ids, intro, goals, document)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+			 tag_section_ids, intro, goals, document, role_job_id, role_label)
+		SELECT $1::uuid, $2::uuid, $3::text, $4::text, $5::date, $6::date, $7::text,
+			$8::uuid[], $9::text, $10::text, $11::jsonb, $12::uuid,
+			(SELECT `+roleLabelSQL+` FROM jobs j WHERE j.id = $12::uuid AND j.user_id = $2::uuid)
+		WHERE `+roleGuardSQL+`
 		RETURNING created_at, updated_at`,
 		p.ID, p.UserID, p.Title, p.PeriodPreset, p.PeriodStart.Time, p.PeriodEnd.Time, p.Template,
-		p.TagSectionIDs, p.Intro, p.Goals, doc,
+		p.TagSectionIDs, p.Intro, p.Goals, doc, p.RoleJobID,
 	).Scan(&p.CreatedAt, &p.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) || isRoleFKViolation(err) {
+		return ErrRoleNotFound
+	}
 	if err != nil {
 		return fmt.Errorf("inserting packet: %w", err)
 	}
@@ -599,18 +656,25 @@ func (r *Repository) UpdatePacket(ctx context.Context, p *Packet, items []Item) 
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	// As on create, the role guard and snapshot share the statement. A NULL
+	// role clears both columns, which is how a deleted role's limit is lifted.
 	err = tx.QueryRow(ctx,
 		`UPDATE review_packets SET
 			title = $3, period_preset = $4, period_start = $5, period_end = $6, template = $7,
 			tag_section_ids = $8, intro = $9, goals = $10, document = $11,
+			role_job_id = $12::uuid,
+			role_label = (SELECT `+roleLabelSQL+` FROM jobs j WHERE j.id = $12::uuid AND j.user_id = $2::uuid),
 			updated_at = NOW(), content_updated_at = NOW()
-		WHERE id = $1 AND user_id = $2
+		WHERE id = $1 AND user_id = $2 AND `+roleGuardSQL+`
 		RETURNING updated_at, content_updated_at`,
 		p.ID, p.UserID, p.Title, p.PeriodPreset, p.PeriodStart.Time, p.PeriodEnd.Time, p.Template,
-		p.TagSectionIDs, p.Intro, p.Goals, doc,
+		p.TagSectionIDs, p.Intro, p.Goals, doc, p.RoleJobID,
 	).Scan(&p.UpdatedAt, &p.ContentUpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
+		return missingPacketOrRole(ctx, tx, p)
+	}
+	if isRoleFKViolation(err) {
+		return ErrRoleNotFound
 	}
 	if err != nil {
 		return fmt.Errorf("updating packet: %w", err)
@@ -631,6 +695,40 @@ func (r *Repository) UpdatePacket(ctx context.Context, p *Packet, items []Item) 
 		return fmt.Errorf("committing packet: %w", err)
 	}
 	return nil
+}
+
+// roleGuardSQL passes when $12 is NULL or one of $2's roles.
+const roleGuardSQL = `($12::uuid IS NULL OR EXISTS (SELECT 1 FROM jobs WHERE id = $12::uuid AND user_id = $2::uuid))`
+
+// roleFKConstraint is the default name Postgres gives the role_job_id foreign
+// key added in migration 020.
+const roleFKConstraint = "review_packets_role_job_id_fkey"
+
+// isRoleFKViolation reports a role deleted after the guard read it but before
+// the foreign key check ran. The guard passed on a snapshot that is now stale,
+// so the outcome is the same as an unknown role.
+func isRoleFKViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == roleFKConstraint
+}
+
+// missingPacketOrRole tells apart the two reasons a guarded update matched no
+// row, so a bad role is a validation error rather than a 404.
+func missingPacketOrRole(ctx context.Context, tx pgx.Tx, p *Packet) error {
+	if p.RoleJobID == nil {
+		return ErrNotFound
+	}
+	var exists bool
+	if err := tx.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM review_packets WHERE id = $1 AND user_id = $2)`,
+		p.ID, p.UserID,
+	).Scan(&exists); err != nil {
+		return fmt.Errorf("checking packet: %w", err)
+	}
+	if exists {
+		return ErrRoleNotFound
+	}
+	return ErrNotFound
 }
 
 func insertItems(ctx context.Context, tx pgx.Tx, packetID, userID uuid.UUID, items []Item) error {

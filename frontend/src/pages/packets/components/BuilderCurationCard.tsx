@@ -3,7 +3,6 @@ import { Button } from "@/components/Button";
 import { Notice } from "@/components/Notice";
 import { SectionError } from "@/components/SectionError";
 import { SectionLoader } from "@/components/SectionLoader";
-import { ExternalLinkIcon } from "@/components/icons";
 import { formatDateRange, formatLongDate } from "@/lib/dates";
 import { categoryLabel, certStatusLabel } from "@/lib/packetFormat";
 import type { PacketSource, PacketTemplate } from "@/types";
@@ -18,6 +17,7 @@ import { BulkExcludeBar } from "./BulkExcludeBar";
 import { CurationItem } from "./CurationItem";
 import { CurationSection } from "./CurationSection";
 import { MetaLine } from "./MetaLine";
+import { NewTabLink } from "./NewTabLink";
 
 interface BuilderCurationCardProps {
   template: PacketTemplate;
@@ -46,19 +46,6 @@ interface BuilderCurationCardProps {
   onToggleHighlight: (key: string) => void;
   onNoteChange: (key: string, note: string) => void;
   onStartFrom: (from: string) => void;
-}
-
-const NEW_TAB_LINK =
-  "inline-flex items-center gap-1 text-sm font-medium text-[var(--text-primary)] underline underline-offset-2";
-
-function NewTabLink({ to, children }: { to: string; children: string }) {
-  return (
-    <a href={to} target="_blank" rel="noopener noreferrer" className={NEW_TAB_LINK}>
-      {children}
-      <ExternalLinkIcon width={12} height={12} aria-hidden="true" />
-      <span className="sr-only">(opens in a new tab)</span>
-    </a>
-  );
 }
 
 function sectionMessage(included: boolean, count: number, title: string): string {

@@ -798,7 +798,7 @@ func TestSourceNarrowsSkillEvidence(t *testing.T) {
 	f.repo.skills[f.skill] = sk
 	f.repo.skills[uuid.New()] = ownedSkill{owner: f.owner, skill: SkillContent{Name: "Unlinked", Evidence: []EvidenceRef{}}}
 
-	src, err := f.svc.Source(context.Background(), f.owner, "2026-04-01", "2026-09-30")
+	src, err := f.svc.Source(context.Background(), f.owner, "2026-04-01", "2026-09-30", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -814,10 +814,10 @@ func TestSourceNarrowsSkillEvidence(t *testing.T) {
 		}
 	}
 
-	if _, err := f.svc.Source(context.Background(), f.owner, "2026-09-30", "2026-04-01"); !isValidation(err) {
+	if _, err := f.svc.Source(context.Background(), f.owner, "2026-09-30", "2026-04-01", nil); !isValidation(err) {
 		t.Fatalf("reversed range: want 422, got %v", err)
 	}
-	if _, err := f.svc.Source(context.Background(), f.owner, "2020-01-01", "2026-01-01"); !isValidation(err) {
+	if _, err := f.svc.Source(context.Background(), f.owner, "2020-01-01", "2026-01-01", nil); !isValidation(err) {
 		t.Fatalf("over 24 months: want 422, got %v", err)
 	}
 }

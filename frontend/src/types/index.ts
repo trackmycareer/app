@@ -580,6 +580,12 @@ export interface PacketSummary {
   links: PacketLinkCounts;
   any_active_opened: boolean;
   drift_count: number;
+  /** Owner only. Set when the packet is limited to one role that still exists. */
+  role_job_id: string | null;
+  /** "Title, Company" of the live role, or the snapshot taken on save once it is deleted. */
+  role_label: string | null;
+  /** The packet was limited to a role that has since been deleted. */
+  role_deleted: boolean;
 }
 
 export interface PacketWinContent {
@@ -649,6 +655,8 @@ export interface PacketWrite {
   intro: string;
   goals: string;
   refresh_content: boolean;
+  /** Null includes every win in the period. */
+  role_job_id: string | null;
   items: PacketWriteItem[];
 }
 
@@ -677,6 +685,20 @@ export interface PacketSource {
   skills: PacketSourceSkill[];
   counts: { wins: number; certifications: number; skills: number };
   latest_win_before: string | null;
+  /** Wins in the period with no role, whatever role the source was filtered by. */
+  unlinked_win_count: number;
+}
+
+export interface RoleBackfillPreview {
+  /** Unlinked wins covered by exactly one role. */
+  linkable: number;
+  /** Unlinked wins covered by two or more roles, which are left alone. */
+  ambiguous: number;
+}
+
+export interface RoleBackfillResult {
+  linked: number;
+  ambiguous: number;
 }
 
 export type ShareLinkStatus = "active" | "expired" | "revoked";

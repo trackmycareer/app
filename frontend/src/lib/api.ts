@@ -8,6 +8,8 @@ import type {
   AuthProvidersResponse,
   Win,
   WinPayload,
+  RoleBackfillPreview,
+  RoleBackfillResult,
   Tag,
   Job,
   Compensation,
@@ -254,6 +256,13 @@ export const apiClient = {
     getById: (id: string) => api.get<{ data: Win }>(`/wins/${id}`),
     update: (id: string, data: WinPayload) => api.put<{ data: Win }>(`/wins/${id}`, data),
     delete: (id: string) => api.delete(`/wins/${id}`),
+    // The preview only decides whether to offer the action, so a failure stays quiet.
+    roleBackfillPreview: () =>
+      api.get<{ data: RoleBackfillPreview }>("/wins/role-backfill", { skipErrorToast: true }),
+    roleBackfill: () =>
+      api.post<{ data: RoleBackfillResult }>("/wins/role-backfill", null, {
+        skipErrorToast: true,
+      }),
   },
   tags: {
     list: () => api.get<{ data: Tag[] }>("/tags"),
@@ -402,9 +411,9 @@ export const apiClient = {
   packets: {
     // Packet screens show their own loading and error states, so reads are silent.
     list: () => api.get<{ data: PacketSummary[] }>("/packets", { skipErrorToast: true }),
-    source: (from: string, to: string) =>
+    source: (from: string, to: string, jobId?: string) =>
       api.get<{ data: PacketSource }>("/packets/source", {
-        params: { from, to },
+        params: jobId ? { from, to, job_id: jobId } : { from, to },
         skipErrorToast: true,
       }),
     getById: (id: string) =>

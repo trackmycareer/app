@@ -104,18 +104,23 @@ type exportComp struct {
 // per item notes exist nowhere else, so they are exported in full. Document
 // and item content are the stored snapshots, passed through unchanged.
 type exportPacket struct {
-	Title        string             `json:"title"`
-	PeriodPreset string             `json:"period_preset"`
-	PeriodStart  types.Date         `json:"period_start"`
-	PeriodEnd    types.Date         `json:"period_end"`
-	Template     string             `json:"template"`
-	Intro        string             `json:"intro"`
-	Goals        string             `json:"goals"`
-	CreatedAt    time.Time          `json:"created_at"`
-	UpdatedAt    time.Time          `json:"updated_at"`
-	Document     json.RawMessage    `json:"document"`
-	Items        []exportPacketItem `json:"items"`
-	ShareLinks   []exportShareLink  `json:"share_links"`
+	Title        string     `json:"title"`
+	PeriodPreset string     `json:"period_preset"`
+	PeriodStart  types.Date `json:"period_start"`
+	PeriodEnd    types.Date `json:"period_end"`
+	Template     string     `json:"template"`
+	// RoleLabel names the role the packet is limited to ("Title, Company"),
+	// the saved snapshot once the role is deleted. Roles carry no stable
+	// identifier in the export, as for wins.
+	RoleLabel   *string            `json:"role_label,omitempty"`
+	RoleDeleted bool               `json:"role_deleted,omitempty"`
+	Intro       string             `json:"intro"`
+	Goals       string             `json:"goals"`
+	CreatedAt   time.Time          `json:"created_at"`
+	UpdatedAt   time.Time          `json:"updated_at"`
+	Document    json.RawMessage    `json:"document"`
+	Items       []exportPacketItem `json:"items"`
+	ShareLinks  []exportShareLink  `json:"share_links"`
 }
 
 type exportPacketItem struct {
@@ -425,10 +430,15 @@ func (s *Service) exportReviewPackets(ctx context.Context, userID uuid.UUID) ([]
 	packets := []exportPacket{}
 
 	packetRows, err := s.pool.Query(ctx,
-		`SELECT id, title, period_preset, period_start, period_end, template, intro, goals,
-			created_at, updated_at, document
-		FROM review_packets WHERE user_id = $1
-		ORDER BY updated_at DESC, id`, userID)
+		`SELECT p.id, p.title, p.period_preset, p.period_start, p.period_end, p.template,
+			COALESCE(
+				(SELECT j.title || ', ' || j.company FROM jobs j
+				WHERE j.id = p.role_job_id AND j.user_id = p.user_id),
+				p.role_label),
+			p.role_job_id IS NULL AND p.role_label IS NOT NULL,
+			p.intro, p.goals, p.created_at, p.updated_at, p.document
+		FROM review_packets p WHERE p.user_id = $1
+		ORDER BY p.updated_at DESC, p.id`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("fetching review packets for export: %w", err)
 	}
@@ -442,7 +452,8 @@ func (s *Service) exportReviewPackets(ctx context.Context, userID uuid.UUID) ([]
 			document []byte
 		)
 		if err := packetRows.Scan(&id, &p.Title, &p.PeriodPreset, &p.PeriodStart, &p.PeriodEnd,
-			&p.Template, &p.Intro, &p.Goals, &p.CreatedAt, &p.UpdatedAt, &document); err != nil {
+			&p.Template, &p.RoleLabel, &p.RoleDeleted,
+			&p.Intro, &p.Goals, &p.CreatedAt, &p.UpdatedAt, &document); err != nil {
 			return nil, fmt.Errorf("scanning review packet: %w", err)
 		}
 		p.Document = json.RawMessage(document)

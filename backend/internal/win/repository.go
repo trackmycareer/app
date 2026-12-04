@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/trackmycareer/app/internal/tag"
 )
@@ -77,7 +78,9 @@ func (r *Repository) List(ctx context.Context, userID uuid.UUID, params ListPara
 		argIdx++
 	}
 
-	if params.JobID != nil {
+	if params.NoJob {
+		where += ` AND w.job_id IS NULL`
+	} else if params.JobID != nil {
 		where += fmt.Sprintf(` AND w.job_id = $%d`, argIdx)
 		args = append(args, *params.JobID)
 		argIdx++
@@ -232,6 +235,62 @@ func (r *Repository) Update(ctx context.Context, w *Win, tagIDs []uuid.UUID) err
 	}
 
 	return tx.Commit(ctx)
+}
+
+// roleCoverageCTE lists the user's unlinked wins with how many of the user's
+// roles cover the win's date, and the role when there is exactly one. Open
+// ended roles (no end date) cover every later date.
+const roleCoverageCTE = `coverage AS (
+	SELECT w.id, COUNT(*) AS roles, (array_agg(j.id))[1] AS job_id
+	FROM wins w
+	JOIN jobs j ON j.user_id = w.user_id
+		AND j.start_date <= w.occurred_on
+		AND (j.end_date IS NULL OR j.end_date >= w.occurred_on)
+	WHERE w.user_id = $1 AND w.job_id IS NULL
+	GROUP BY w.id
+)`
+
+const previewRoleBackfillSQL = `WITH ` + roleCoverageCTE + `
+	SELECT COUNT(*) FILTER (WHERE roles = 1), COUNT(*) FILTER (WHERE roles > 1)
+	FROM coverage`
+
+// linkRolesSQL links and counts in one statement. The UPDATE repeats the
+// unlinked and date coverage checks against the row it writes, because
+// Postgres re-evaluates them on a row changed concurrently: a link made
+// meanwhile is never overwritten, and a win whose date moved out of the role
+// is left alone.
+const linkRolesSQL = `WITH ` + roleCoverageCTE + `,
+	linked AS (
+		UPDATE wins w SET job_id = c.job_id, updated_at = NOW()
+		FROM coverage c
+		JOIN jobs j ON j.id = c.job_id AND j.user_id = $1
+		WHERE c.roles = 1 AND w.id = c.id AND w.user_id = $1 AND w.job_id IS NULL
+			AND j.start_date <= w.occurred_on
+			AND (j.end_date IS NULL OR j.end_date >= w.occurred_on)
+		RETURNING w.id
+	)
+	SELECT (SELECT COUNT(*) FROM linked), (SELECT COUNT(*) FROM coverage WHERE roles > 1)`
+
+func (r *Repository) PreviewRoleBackfill(ctx context.Context, userID uuid.UUID) (RoleBackfillPreview, error) {
+	var out RoleBackfillPreview
+	if err := r.pool.QueryRow(ctx, previewRoleBackfillSQL, userID).Scan(&out.Linkable, &out.Ambiguous); err != nil {
+		return RoleBackfillPreview{}, fmt.Errorf("previewing role backfill: %w", err)
+	}
+	return out, nil
+}
+
+func (r *Repository) LinkRoles(ctx context.Context, userID uuid.UUID) (RoleBackfillResult, error) {
+	var out RoleBackfillResult
+	if err := r.pool.QueryRow(ctx, linkRolesSQL, userID).Scan(&out.Linked, &out.Ambiguous); err != nil {
+		// A role deleted while the statement ran fails the job_id foreign key.
+		// The statement is atomic, so nothing was linked and a retry is safe.
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "wins_job_id_fkey" {
+			return RoleBackfillResult{}, ErrRolesChanged
+		}
+		return RoleBackfillResult{}, fmt.Errorf("linking wins to roles: %w", err)
+	}
+	return out, nil
 }
 
 func (r *Repository) Delete(ctx context.Context, userID, winID uuid.UUID) error {

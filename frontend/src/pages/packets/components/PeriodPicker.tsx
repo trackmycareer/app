@@ -11,7 +11,7 @@ import {
   pickCurrentJob,
 } from "../periods";
 import type { CustomErrors, DateRange } from "../periods";
-import { RADIO_CLASS, plural } from "../styles";
+import { RADIO_CLASS, ROW, plural } from "../styles";
 
 interface PeriodPickerProps {
   preset: PeriodPreset;
@@ -24,6 +24,13 @@ interface PeriodPickerProps {
   range: DateRange | null;
   counts: PacketSource["counts"] | null;
   counting: boolean;
+  /** "Title, Company" when only one role's wins are counted. */
+  roleLabel?: string;
+  /**
+   * Keeps the summary out of the live region after a change of role, which
+   * announces its own result, so the change is not read out twice.
+   */
+  quiet?: boolean;
   onChange: (patch: {
     preset?: PeriodPreset;
     jobId?: string;
@@ -33,10 +40,6 @@ interface PeriodPickerProps {
   customFromRef?: React.Ref<HTMLInputElement>;
   customToRef?: React.Ref<HTMLInputElement>;
 }
-
-const ROW =
-  "flex min-h-11 cursor-pointer items-center gap-3 rounded-[var(--radius-md)] px-3 " +
-  "hover:bg-[var(--bg-hover)] has-[:disabled]:cursor-not-allowed has-[:disabled]:hover:bg-transparent";
 
 function Hint({ children }: { children: React.ReactNode }) {
   return <span className="text-xs text-[var(--text-secondary)]">{children}</span>;
@@ -59,10 +62,14 @@ export function PeriodPicker(props: PeriodPickerProps) {
 
   let summary = "";
   if (range) {
-    summary =
-      counting || !counts
-        ? "Counting wins in this period..."
-        : `${formatDateRange(range.from, range.to)}. ${plural(counts.wins, "win", "wins")}, ` +
+    // Nothing is counted while a deleted role waits for a new choice, so the
+    // dates stand alone rather than claiming a count is on its way.
+    summary = counting
+      ? "Counting wins in this period..."
+      : !counts
+        ? `${formatDateRange(range.from, range.to)}.`
+        : `${formatDateRange(range.from, range.to)}. ${plural(counts.wins, "win", "wins")}` +
+          `${props.roleLabel ? ` from ${props.roleLabel}` : ""}, ` +
           `${plural(counts.certifications, "certification", "certifications")} and ` +
           `${plural(counts.skills, "skill", "skills")} with evidence in this period.`;
   }
@@ -87,7 +94,7 @@ export function PeriodPicker(props: PeriodPickerProps) {
         <label className={ROW}>
           {radio("current_job", !job)}
           <span className="flex flex-col py-1.5 sm:flex-row sm:items-baseline sm:gap-2">
-            <span className="text-sm text-[var(--text-primary)]">Current job</span>
+            <span className="text-sm text-[var(--text-primary)]">Current role</span>
             <Hint>
               {job
                 ? `${job.company}, started ${formatLongDate(job.start_date)}`
@@ -114,7 +121,7 @@ export function PeriodPicker(props: PeriodPickerProps) {
         {preset === "current_job" && current.length > 1 && (
           <div className="ml-10 mt-2 max-w-sm">
             <Select
-              label="Which job"
+              label="Which role"
               value={job?.id ?? ""}
               onChange={(e) => onChange({ jobId: e.target.value })}
             >
@@ -170,7 +177,11 @@ export function PeriodPicker(props: PeriodPickerProps) {
         </div>
       )}
 
-      <p role="status" aria-live="polite" className="pt-2 text-sm text-[var(--text-secondary)]">
+      <p
+        role={props.quiet ? undefined : "status"}
+        aria-live={props.quiet ? "off" : "polite"}
+        className="pt-2 text-sm text-[var(--text-secondary)]"
+      >
         {summary}
       </p>
     </fieldset>

@@ -7,7 +7,9 @@ export const packetKeys = {
   lists: () => [...packetKeys.all, "list"] as const,
   details: () => [...packetKeys.all, "detail"] as const,
   detail: (id: string) => [...packetKeys.details(), id] as const,
-  source: (from: string, to: string) => [...packetKeys.all, "source", from, to] as const,
+  sources: () => [...packetKeys.all, "source"] as const,
+  source: (from: string, to: string, jobId: string) =>
+    [...packetKeys.sources(), from, to, jobId] as const,
 };
 
 export function usePacketsQuery() {
@@ -28,13 +30,17 @@ export function usePacketQuery(id: string, options: { refetchOnWindowFocus?: boo
   });
 }
 
-// Wins, certifications and skills available for a date range. Disabled until
-// the range is valid. Keeps the previous range's data while a new one loads so
-// the builder does not flash empty while the user adjusts dates.
-export function usePacketSourceQuery(range: { from: string; to: string } | null) {
+// Wins, certifications and skills available for a date range, optionally only
+// the wins linked to one role. Disabled until the range is valid. Keeps the
+// previous range's data while a new one loads so the builder does not flash
+// empty while the user adjusts dates.
+export function usePacketSourceQuery(range: { from: string; to: string; jobId: string } | null) {
   return useQuery({
-    queryKey: packetKeys.source(range?.from ?? "", range?.to ?? ""),
-    queryFn: () => apiClient.packets.source(range!.from, range!.to).then((res) => res.data.data),
+    queryKey: packetKeys.source(range?.from ?? "", range?.to ?? "", range?.jobId ?? ""),
+    queryFn: () =>
+      apiClient.packets
+        .source(range!.from, range!.to, range!.jobId || undefined)
+        .then((res) => res.data.data),
     enabled: !!range,
     staleTime: 0,
     placeholderData: keepPreviousData,

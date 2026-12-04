@@ -13,6 +13,9 @@ interface ModalProps {
   children: ReactNode;
   // Element to focus when the modal opens. Defaults to the first button or input.
   initialFocusRef?: RefObject<HTMLElement | null>;
+  // Focused on close when the element that opened the modal has since left the
+  // page, so focus does not fall to the document body.
+  returnFocusFallbackRef?: RefObject<HTMLElement | null>;
 }
 
 export function Modal({
@@ -22,6 +25,7 @@ export function Modal({
   description,
   children,
   initialFocusRef,
+  returnFocusFallbackRef,
 }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -78,11 +82,16 @@ export function Modal({
     return () => {
       cancelAnimationFrame(raf);
       document.body.style.overflow = "";
-      if (previousActiveElement.current instanceof HTMLElement) {
-        previousActiveElement.current.focus();
+      const prev = previousActiveElement.current;
+      if (prev instanceof HTMLElement && prev.isConnected) {
+        prev.focus();
+      } else {
+        // The fallback is read at close on purpose: it must be the node on the page now.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        returnFocusFallbackRef?.current?.focus();
       }
     };
-    // initialFocusRef is a stable ref object; reading it only on open is intended.
+    // The focus refs are stable ref objects; reading them only on open and close is intended.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 

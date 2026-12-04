@@ -2,11 +2,13 @@ import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tansta
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import type { WinPayload } from "@/types";
+import { packetKeys } from "./usePacketsQuery";
 
 export interface WinListParams {
   search?: string;
   category?: string;
   tag_id?: string;
+  /** A role id, or "none" for wins with no role. */
   job_id?: string;
   from?: string;
   to?: string;
@@ -20,6 +22,7 @@ export const winKeys = {
   list: (params: WinListParams) => [...winKeys.lists(), params] as const,
   details: () => [...winKeys.all, "detail"] as const,
   detail: (id: string) => [...winKeys.details(), id] as const,
+  roleBackfill: () => [...winKeys.all, "role-backfill"] as const,
 };
 
 export function useWinsQuery(params: WinListParams = {}) {
@@ -79,5 +82,32 @@ export function useDeleteWinMutation() {
       queryClient.invalidateQueries({ queryKey: winKeys.lists() });
       toast.success("Win deleted");
     },
+  });
+}
+
+// How many unlinked wins a backfill would link. Always fetched fresh, because
+// any win edit can change it.
+export function useRoleBackfillPreviewQuery(enabled = true) {
+  return useQuery({
+    queryKey: winKeys.roleBackfill(),
+    queryFn: () => apiClient.wins.roleBackfillPreview().then((res) => res.data.data),
+    enabled,
+    staleTime: 0,
+  });
+}
+
+export function useRoleBackfillMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => apiClient.wins.roleBackfill().then((res) => res.data.data),
+    retry: false,
+    // Waiting for the refetches keeps the dialog busy until every list on screen
+    // shows the new links, so focus can be placed against the final layout.
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: winKeys.all }),
+        queryClient.invalidateQueries({ queryKey: packetKeys.all }),
+      ]),
   });
 }

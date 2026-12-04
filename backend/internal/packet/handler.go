@@ -80,7 +80,16 @@ func (h *Handler) List(c *gin.Context) {
 
 func (h *Handler) Source(c *gin.Context) {
 	userID := c.MustGet("user_id").(uuid.UUID)
-	out, err := h.svc.Source(c.Request.Context(), userID, c.Query("from"), c.Query("to"))
+	var roleID *uuid.UUID
+	if raw := c.Query("job_id"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			response.BadRequest(c, "invalid job_id")
+			return
+		}
+		roleID = &id
+	}
+	out, err := h.svc.Source(c.Request.Context(), userID, c.Query("from"), c.Query("to"), roleID)
 	if err != nil {
 		writeError(c, err, "not found")
 		return

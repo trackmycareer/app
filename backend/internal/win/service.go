@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -24,6 +25,9 @@ const (
 	// maxSavingMinor (100 billion in major units) is far beyond any real saving
 	// but keeps values well inside what clients can represent exactly.
 	maxSavingMinor int64 = 10_000_000_000_000
+	// backfillTimeout bounds the bulk role backfill, which touches every
+	// unlinked win the user has.
+	backfillTimeout = 15 * time.Second
 )
 
 // Validation and ownership errors. Their messages are safe to return to the
@@ -34,6 +38,9 @@ var (
 	ErrInvalidCurrency     = errors.New("saving_currency must be a 3-letter ISO code")
 	ErrInvalidSavingPeriod = errors.New("saving_period must be one_off or annual")
 	ErrJobNotFound         = errors.New("job not found")
+	// ErrRolesChanged means a role was deleted while the backfill ran. Nothing
+	// was linked, so the client can simply try again (409).
+	ErrRolesChanged = errors.New("your roles changed while linking wins, so nothing was linked; please try again")
 )
 
 type Service struct {
@@ -76,6 +83,20 @@ func (s *Service) Update(ctx context.Context, w *Win, tagIDs []uuid.UUID) error 
 		return err
 	}
 	return s.repo.Update(ctx, w, tagIDs)
+}
+
+func (s *Service) PreviewRoleBackfill(ctx context.Context, userID uuid.UUID) (RoleBackfillPreview, error) {
+	ctx, cancel := context.WithTimeout(ctx, backfillTimeout)
+	defer cancel()
+	return s.repo.PreviewRoleBackfill(ctx, userID)
+}
+
+// RoleBackfill links each unlinked win to the single role covering its date.
+// Wins covered by two or more roles, and wins already linked, are untouched.
+func (s *Service) RoleBackfill(ctx context.Context, userID uuid.UUID) (RoleBackfillResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, backfillTimeout)
+	defer cancel()
+	return s.repo.LinkRoles(ctx, userID)
 }
 
 func (s *Service) Delete(ctx context.Context, userID, winID uuid.UUID) error {

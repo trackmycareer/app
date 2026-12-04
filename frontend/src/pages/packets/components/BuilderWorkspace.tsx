@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/Button";
 import { LiveRegion } from "@/components/LiveRegion";
@@ -11,20 +12,29 @@ import { useAnnouncer } from "@/hooks/useAnnouncer";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import {
+  packetKeys,
   useCreatePacketMutation,
   usePacketSourceQuery,
   useUpdatePacketMutation,
 } from "@/hooks/queries/usePacketsQuery";
 import { formatDateRange, todayISO } from "@/lib/dates";
 import { useAuthStore } from "@/stores/auth";
-import type { Job, PacketDetail, PacketWrite, PeriodPreset, Tag } from "@/types";
-import { activeItems, builderReducer, eligibleSkills, initialBuilderState } from "../builderState";
-import type { BuilderState } from "../builderTypes";
+import type { Job, PacketDetail, PacketSource, PacketWrite, PeriodPreset, Tag } from "@/types";
+import {
+  activeItems,
+  builderReducer,
+  eligibleSkills,
+  initialBuilderState,
+  roleKey,
+} from "../builderState";
+import type { BuilderState, RoleMode } from "../builderTypes";
+import { ROLE_PENDING, sourceKey, splitSourceKey } from "../builderTypes";
 import { driftMessage, hasDrift, refreshMessage, validationReason } from "../copy";
 import {
   currentJobs,
   lastQuarterRange,
   lastSixMonthsRange,
+  overlappingJobs,
   pickCurrentJob,
   currentJobRange,
   resolveRange,
@@ -69,12 +79,17 @@ function initState(props: BuilderWorkspaceProps, today: string): BuilderState {
   }
   const job = currentJobs(props.jobs, today)[0];
   const hasQuery = !!props.initialFrom && !!props.initialTo;
+  const preset: PeriodPreset = hasQuery ? "custom" : job ? "current_job" : "last_6_months";
+  // A packet about the current role starts with that role's wins only.
+  const limited = preset === "current_job" && !!job;
   return builderReducer(initialBuilderState, {
     type: "init_new",
-    preset: hasQuery ? "custom" : job ? "current_job" : "last_6_months",
+    preset,
     jobId: job?.id ?? "",
     customFrom: props.initialFrom ?? "",
     customTo: props.initialTo ?? "",
+    roleMode: limited ? "one" : "all",
+    roleJobId: limited ? job.id : "",
   });
 }
 
@@ -84,17 +99,21 @@ export function BuilderWorkspace(props: BuilderWorkspaceProps) {
   const { packet, jobs, tags } = props;
   const isEdit = !!packet;
   const navigate = useNavigate();
+  const location = useLocation();
+  const queryClient = useQueryClient();
   const senderName = useAuthStore((s) => s.user?.name ?? "");
   const [today] = useState(todayISO);
   const [state, dispatch] = useReducer(builderReducer, undefined, () => initState(props, today));
   const [tab, setTab] = useState<Tab>("edit");
   const [titleError, setTitleError] = useState("");
+  const [roleError, setRoleError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const { message, announce } = useAnnouncer();
 
   const titleRef = useRef<HTMLInputElement>(null);
   const customFromRef = useRef<HTMLInputElement>(null);
   const customToRef = useRef<HTMLInputElement>(null);
+  const roleSelectRef = useRef<HTMLSelectElement>(null);
   const refreshNoticeRef = useRef<HTMLDivElement>(null);
   const focusRefreshNotice = useRef(false);
   const refreshedOnLoad = useRef(false);
@@ -116,19 +135,64 @@ export function BuilderWorkspace(props: BuilderWorkspaceProps) {
     jobs,
     today,
   );
-  const rangeKey = range ? `${range.from}|${range.to}` : "";
+
+  // Roles offered under "Wins to include". Until the dates are valid there is no
+  // period to compare against, so every role stays on offer.
+  const overlapping = range ? overlappingJobs(jobs, range) : jobs;
+  const chosenRole =
+    state.roleMode === "one" && state.roleJobId
+      ? jobs.find((j) => j.id === state.roleJobId)
+      : undefined;
+  // A saved role outside its saved dates stays visible rather than being dropped on load.
+  const roles =
+    chosenRole && !overlapping.some((j) => j.id === chosenRole.id)
+      ? [...overlapping, chosenRole]
+      : overlapping;
+
+  // When a new period no longer overlaps the chosen role, fall back to all wins
+  // rather than ask the server for a role outside the period.
+  const datesKey = range ? `${range.from}|${range.to}` : null;
+  const [lastDates, setLastDates] = useState(datesKey);
+  if (datesKey !== null && datesKey !== lastDates) {
+    setLastDates(datesKey);
+    if (chosenRole && !overlapping.some((j) => j.id === chosenRole.id)) {
+      dispatch({
+        type: "set_role",
+        mode: "all",
+        message:
+          "The role you chose is not in this period, so all wins in this period are included.",
+      });
+    }
+  }
+
+  const role = roleKey(state);
+  // A deleted role waits for a new choice. Nothing is fetched until then, so the
+  // list on screen never widens to wins the packet did not include.
+  const rolePending = role === ROLE_PENDING;
+
+  // A change of role announces its own result, so the period summary stays out
+  // of the live region until the dates change again.
+  const [lastScope, setLastScope] = useState({ dates: datesKey, role });
+  const [countsQuiet, setCountsQuiet] = useState(false);
+  if (datesKey !== lastScope.dates || role !== lastScope.role) {
+    setLastScope({ dates: datesKey, role });
+    setCountsQuiet(datesKey === lastScope.dates);
+  }
+  const rangeKey = range ? sourceKey(range.from, range.to, role) : "";
   const debouncedKey = useDebouncedValue(rangeKey, 400);
   const debouncedRange = useMemo(() => {
     if (!debouncedKey) return null;
-    const [from, to] = debouncedKey.split("|");
-    return { from, to };
+    const { dates, role: jobId } = splitSourceKey(debouncedKey);
+    if (jobId === ROLE_PENDING) return null;
+    const [from, to] = dates.split("|");
+    return { from, to, jobId };
   }, [debouncedKey]);
   const sourceQuery = usePacketSourceQuery(debouncedRange);
   const sourceSettled =
     !!sourceQuery.data && !sourceQuery.isPlaceholderData && debouncedKey === rangeKey;
   // The server stores whatever items it is sent, so the curation on screen must
   // belong to the selected dates before a save is allowed.
-  const sourceReady = !!rangeKey && state.mergedRange === rangeKey;
+  const sourceReady = !!rangeKey && state.mergedRange === rangeKey && state.roleChecked;
   const [retrying, setRetrying] = useState(false);
   // A refetch clears the query's error as soon as it starts, so treat a retry in
   // flight as still failed. That keeps the error block, and the focused Try again
@@ -191,6 +255,43 @@ export function BuilderWorkspace(props: BuilderWorkspaceProps) {
       mode: "refresh",
     });
   }, [isEdit, props.refreshOnLoad, sourceSettled, sourceQuery.data, debouncedKey]);
+
+  // A saved packet limited to a role may hold wins that have since moved to
+  // another role. Drop them as soon as the role's wins arrive, before any save.
+  useEffect(() => {
+    if (state.roleChecked || !sourceSettled || debouncedKey !== state.mergedRange) return;
+    dispatch({
+      type: "merge_source",
+      source: sourceQuery.data!,
+      range: debouncedKey,
+      mode: "reconcile",
+    });
+  }, [state.roleChecked, state.mergedRange, sourceSettled, sourceQuery.data, debouncedKey]);
+
+  // Wins just linked to roles may now belong in this curation. The backfill waits
+  // for the source to refetch, so the cache already holds the new list.
+  const mergeLinkedWins = useCallback(() => {
+    if (!debouncedRange || debouncedKey !== rangeKey) return;
+    const fresh = queryClient.getQueryData<PacketSource>(
+      packetKeys.source(debouncedRange.from, debouncedRange.to, debouncedRange.jobId),
+    );
+    if (!fresh) return;
+    dispatch({
+      type: "merge_source",
+      source: fresh,
+      range: debouncedKey,
+      mode: isEdit ? "refresh" : "auto",
+      announceAdded: true,
+    });
+  }, [debouncedRange, debouncedKey, rangeKey, queryClient, isEdit]);
+
+  // "Choose a role" on the packet page lands here to fix a deleted role.
+  const focusRole = (location.state as { focusRole?: boolean } | null)?.focusRole;
+  useEffect(() => {
+    if (!focusRole) return;
+    const raf = requestAnimationFrame(() => roleSelectRef.current?.focus());
+    return () => cancelAnimationFrame(raf);
+  }, [focusRole]);
 
   useEffect(() => {
     if (state.refreshResult && focusRefreshNotice.current) {
@@ -307,6 +408,12 @@ export function BuilderWorkspace(props: BuilderWorkspaceProps) {
       requestAnimationFrame(() => (errors.from ? customFromRef : customToRef).current?.focus());
       return;
     }
+    if (rolePending) {
+      setRoleError("Choose a role or include all wins.");
+      setTab("edit");
+      requestAnimationFrame(() => roleSelectRef.current?.focus());
+      return;
+    }
     if (!sourceReady) {
       setBlockedKey(rangeKey);
       setTab("edit");
@@ -324,6 +431,7 @@ export function BuilderWorkspace(props: BuilderWorkspaceProps) {
       intro: state.intro.trim(),
       goals: state.goals.trim(),
       refresh_content: state.refreshContent,
+      role_job_id: state.roleMode === "one" ? state.roleJobId : null,
       items: [...wins, ...certs, ...skills].map((item) => {
         const rank = state.highlights.indexOf(item.key);
         return {
@@ -483,7 +591,19 @@ export function BuilderWorkspace(props: BuilderWorkspaceProps) {
               today={today}
               range={range}
               counts={sourceSettled ? sourceQuery.data!.counts : null}
-              counting={!sourceSettled && !sourceQuery.isError}
+              counting={!sourceSettled && !sourceQuery.isError && !rolePending}
+              countsQuiet={countsQuiet}
+              roleMode={state.roleMode}
+              roleJobId={state.roleJobId}
+              roles={roles}
+              roleDeleted={!!packet?.role_deleted && rolePending}
+              roleError={roleError}
+              roleSelectRef={roleSelectRef}
+              unlinkedCount={
+                state.roleMode === "one" && !rolePending && sourceSettled
+                  ? (sourceQuery.data!.unlinked_win_count ?? 0)
+                  : null
+              }
               template={state.template}
               tagSectionIds={state.tagSectionIds}
               onPeriodChange={(patch) => {
@@ -491,8 +611,23 @@ export function BuilderWorkspace(props: BuilderWorkspaceProps) {
                 if (patch.preset === "custom" && range && !state.customFrom && !state.customTo) {
                   patch = { ...patch, customFrom: range.from, customTo: range.to };
                 }
-                dispatch({ type: "set_period", patch });
+                // A filter on the role under review follows it to another current role.
+                const reviewed = pickCurrentJob(jobs, state.jobId, today)?.id;
+                const follows =
+                  patch.jobId !== undefined &&
+                  state.roleMode === "one" &&
+                  !!state.roleJobId &&
+                  state.roleJobId === reviewed;
+                dispatch({
+                  type: "set_period",
+                  patch: follows ? { ...patch, roleJobId: patch.jobId } : patch,
+                });
               }}
+              onRoleChange={(mode: RoleMode, jobId?: string) => {
+                dispatch({ type: "set_role", mode, jobId });
+                setRoleError("");
+              }}
+              onWinsLinked={mergeLinkedWins}
               onTemplateChange={(template) => dispatch({ type: "set_template", template })}
               onTagSectionsChange={(ids, msg) =>
                 dispatch({ type: "set_tag_sections", ids, message: msg })

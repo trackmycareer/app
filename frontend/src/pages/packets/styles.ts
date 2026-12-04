@@ -13,6 +13,11 @@ export const FOCUS_RING =
 
 export const RADIO_CLASS = "h-4 w-4 shrink-0 accent-[var(--accent-default)]";
 
+/** A radio option row in the builder's step 1 pickers. */
+export const ROW =
+  "flex min-h-11 cursor-pointer items-center gap-3 rounded-[var(--radius-md)] px-3 " +
+  "hover:bg-[var(--bg-hover)] has-[:disabled]:cursor-not-allowed has-[:disabled]:hover:bg-transparent";
+
 export function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }

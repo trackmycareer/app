@@ -95,8 +95,14 @@ export function joinNames(names: string[]): string {
 
 export function multiJobMessage(jobs: Job[]): string {
   const companies = Array.from(new Set(jobs.map((j) => j.company)));
-  const count = companies.length === 2 ? "two" : String(companies.length);
-  return `This period covers ${count} jobs: ${joinNames(companies)}. Wins are not linked to jobs, so check the list below before you share.`;
+  const two = companies.length === 2;
+  const count = two ? "two" : String(companies.length);
+  // Only shown while every win in the period is included, so wins linked to any
+  // of these roles, or to none, are in the list.
+  return (
+    `This period covers ${count} roles: ${joinNames(companies)}. Wins from ${two ? "both" : "all of them"} are included, so check the list below before you share. ` +
+    "To show one role only, choose it under Wins to include."
+  );
 }
 
 /** First day of the month containing the date. */

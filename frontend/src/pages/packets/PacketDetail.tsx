@@ -137,6 +137,23 @@ export default function PacketDetail() {
               Edit packet
             </Link>
           </div>
+          {packet.role_deleted && (
+            <Notice
+              tone="warning"
+              action={
+                <Link
+                  to={`/packets/${packet.id}/edit`}
+                  state={{ focusRole: true }}
+                  className={TEXT_LINK}
+                >
+                  Choose a role
+                </Link>
+              }
+            >
+              The role this packet was limited to has been deleted. Choose a role or include all
+              wins.
+            </Notice>
+          )}
           {hasDrift(packet.drift) && (
             <Notice
               tone="info"

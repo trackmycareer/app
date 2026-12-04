@@ -7,6 +7,7 @@ import { Button } from "@/components/Button";
 import { TextInput } from "@/components/TextInput";
 import { Select } from "@/components/Select";
 import { ConfirmModal } from "@/components/ConfirmModal";
+import { RoleBackfillDialog, backfillLabel } from "@/components/RoleBackfillDialog";
 import { CategoryBadge, CATEGORY_OPTIONS } from "@/components/CategoryBadge";
 import { TagBadge } from "@/components/TagBadge";
 import { JobOptionGroups } from "@/components/JobOptionGroups";
@@ -17,6 +18,7 @@ import {
   useWinsQuery,
   useCreateWinMutation,
   useDeleteWinMutation,
+  useRoleBackfillPreviewQuery,
 } from "@/hooks/queries/useWinsQuery";
 import type { WinListParams } from "@/hooks/queries/useWinsQuery";
 import { useTagsQuery } from "@/hooks/queries/useTagsQuery";
@@ -27,6 +29,9 @@ import { formatMoney } from "@/lib/money";
 import type { Win } from "@/types";
 
 const PAGE_SIZE = 20;
+
+/** Role filter value for wins with no role. */
+const NO_ROLE = "none";
 
 function todayISO(): string {
   return new Date().toISOString().slice(0, 10);
@@ -42,6 +47,7 @@ export default function WinsList() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const filterJob = searchParams.get("job") ?? "";
+  const filterNoRole = filterJob === NO_ROLE;
 
   // Quick-add form state
   const [title, setTitle] = useState("");
@@ -86,6 +92,7 @@ export default function WinsList() {
 
   // Delete modal state
   const [deleteTarget, setDeleteTarget] = useState<Win | null>(null);
+  const [backfillOpen, setBackfillOpen] = useState(false);
 
   // Build query params
   const params: WinListParams = {
@@ -101,11 +108,17 @@ export default function WinsList() {
   const { data: jobs } = useJobsQuery();
   const createMutation = useCreateWinMutation();
   const deleteMutation = useDeleteWinMutation();
+  const hasJobs = !!jobs && jobs.length > 0;
+  const backfillQuery = useRoleBackfillPreviewQuery(hasJobs);
+  const linkable = backfillQuery.data?.linkable ?? 0;
 
-  // A win added while filtered by role belongs to that role, otherwise it would
-  // vanish from the list. Without a filter it follows the date, like the full form,
-  // until the user picks a role in the details panel.
-  const suggestedJobId = filterJob || (jobs ? (findCoveringJob(jobs, occurredOn)?.id ?? "") : "");
+  // A win added under a role filter, or under "No role", follows the filter,
+  // otherwise it would vanish from the list being viewed. Without a filter it
+  // follows the date like the full form until the user picks a role.
+  const roleFilterId = filterNoRole ? "" : filterJob;
+  const suggestedJobId = filterNoRole
+    ? ""
+    : roleFilterId || (jobs ? (findCoveringJob(jobs, occurredOn)?.id ?? "") : "");
   const chosenJobId = quickJobChosen ? quickJobId : suggestedJobId;
   const effectiveJobId = jobs && !jobs.some((j) => j.id === chosenJobId) ? "" : chosenJobId;
 
@@ -211,19 +224,26 @@ export default function WinsList() {
   // A stale or hand-edited ?job= (for example a deleted role) would otherwise
   // leave the list silently empty, so drop it once we know the user's roles.
   useEffect(() => {
-    if (jobs && filterJob && !jobs.some((j) => j.id === filterJob)) {
+    if (jobs && filterJob && !filterNoRole && !jobs.some((j) => j.id === filterJob)) {
       setFilterJob("");
     }
-  }, [jobs, filterJob, setFilterJob]);
+  }, [jobs, filterJob, filterNoRole, setFilterJob]);
+
+  // An empty "No role" list only means every win is linked when nothing else narrows it.
+  const allLinked = filterNoRole && !search && !filterCategory;
 
   // Blank while new results load, so the region changes and re-announces even when
   // the count is the same as before.
   let resultsMessage = "";
   if (filtersChanged && winsData && !isLoading && !isError && !isPlaceholderData) {
     if (total === 0) {
-      resultsMessage = filterJob
-        ? "No wins linked to this role yet."
-        : "No wins match these filters.";
+      resultsMessage = allLinked
+        ? "Every win is linked to a role."
+        : filterNoRole
+          ? "No wins match these filters."
+          : filterJob
+            ? "No wins linked to this role yet."
+            : "No wins match these filters.";
     } else {
       resultsMessage = total === 1 ? "1 win" : `${total} wins`;
     }
@@ -328,9 +348,11 @@ export default function WinsList() {
                   <Select
                     label="Role"
                     hint={
-                      filterJob
+                      roleFilterId
                         ? "Set to the role you are filtering by. Change it if this happened in a different role."
-                        : "Suggested from the date. Change it if this happened in a different role."
+                        : filterNoRole
+                          ? "Left empty because you are showing wins with no role. Choose one if this happened in a role."
+                          : "Suggested from the date. Change it if this happened in a different role."
                     }
                     value={effectiveJobId}
                     onChange={(e) => {
@@ -411,9 +433,21 @@ export default function WinsList() {
                   aria-label="Filter by role"
                 >
                   <option value="">All roles</option>
+                  <option value={NO_ROLE}>No role</option>
                   <JobOptionGroups jobs={jobs} />
                 </Select>
               </div>
+            )}
+            {hasJobs && linkable > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="self-start touch:min-h-11 sm:self-auto"
+                onClick={() => setBackfillOpen(true)}
+              >
+                {backfillLabel(linkable)}
+              </Button>
             )}
             <Link
               to="/packets/new"
@@ -462,7 +496,11 @@ export default function WinsList() {
                 aria-hidden="true"
               />
               <h2 className="mb-4 text-lg font-semibold text-[var(--text-primary)]">
-                No wins linked to this role yet.
+                {allLinked
+                  ? "Every win is linked to a role."
+                  : filterNoRole
+                    ? "No wins match these filters."
+                    : "No wins linked to this role yet."}
               </h2>
               <Button
                 variant="secondary"
@@ -626,6 +664,12 @@ export default function WinsList() {
         message={`Are you sure you want to delete "${deleteTarget?.title}"? This action cannot be undone.`}
         confirmLabel="Delete"
         loading={deleteMutation.isPending}
+      />
+      <RoleBackfillDialog
+        open={backfillOpen}
+        onClose={() => setBackfillOpen(false)}
+        preview={backfillQuery.data}
+        fallbackFocusRef={roleFilterRef}
       />
     </>
   );

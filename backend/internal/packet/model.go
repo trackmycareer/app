@@ -105,7 +105,16 @@ type Packet struct {
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 	ContentUpdatedAt *time.Time
+	// RoleJobID limits the packet to one role's wins; it is NULL when the
+	// packet is not limited or its role was deleted. RoleLabel is the live
+	// role's label when it exists, else the snapshot saved with the packet.
+	RoleJobID *uuid.UUID
+	RoleLabel *string
 }
+
+// roleDeleted reports a packet that was limited to a role that no longer
+// exists. Such a packet must never widen to every win in the period.
+func (p Packet) roleDeleted() bool { return p.RoleJobID == nil && p.RoleLabel != nil }
 
 /* ------------------------------- document -------------------------------- */
 
@@ -183,6 +192,10 @@ type Summary struct {
 	Links            LinkCounts `json:"links"`
 	AnyActiveOpened  bool       `json:"any_active_opened"`
 	DriftCount       int        `json:"drift_count"`
+	// Owner only: never copied into Document or SharedPacket.
+	RoleJobID   *uuid.UUID `json:"role_job_id"`
+	RoleLabel   *string    `json:"role_label"`
+	RoleDeleted bool       `json:"role_deleted"`
 }
 
 type Detail struct {
@@ -222,6 +235,8 @@ type SourceWin struct {
 	OccurredOn  types.Date  `json:"occurred_on"`
 	Category    string      `json:"category"`
 	Tags        []SourceTag `json:"tags"`
+	// jobID is unexported so it is never marshalled.
+	jobID *uuid.UUID
 }
 
 type SourceCert struct {
@@ -250,6 +265,9 @@ type Source struct {
 	Skills          []SourceSkill `json:"skills"`
 	Counts          SourceCounts  `json:"counts"`
 	LatestWinBefore *types.Date   `json:"latest_win_before"`
+	// UnlinkedWinCount is the number of wins in the period with no role,
+	// whatever role the source was filtered by.
+	UnlinkedWinCount int `json:"unlinked_win_count"`
 }
 
 // CurrentSources holds the live, allow-listed state of the sources a write or
@@ -259,6 +277,9 @@ type CurrentSources struct {
 	Wins   map[uuid.UUID]WinContent
 	Certs  map[uuid.UUID]CertContent
 	Skills map[uuid.UUID]SkillContent
+	// WinRoles maps a win to its current role. Unlinked wins are absent. It is
+	// kept apart from WinContent so the role never enters a saved item.
+	WinRoles map[uuid.UUID]uuid.UUID
 }
 
 /* ---------------------------------- write -------------------------------- */
@@ -272,16 +293,21 @@ type WriteItem struct {
 }
 
 type WriteRequest struct {
-	Title          string      `json:"title"`
-	PeriodPreset   string      `json:"period_preset"`
-	PeriodStart    string      `json:"period_start"`
-	PeriodEnd      string      `json:"period_end"`
-	Template       string      `json:"template"`
-	TagSectionIDs  []string    `json:"tag_section_ids"`
-	Intro          string      `json:"intro"`
-	Goals          string      `json:"goals"`
-	RefreshContent bool        `json:"refresh_content"`
-	Items          []WriteItem `json:"items"`
+	Title          string   `json:"title"`
+	PeriodPreset   string   `json:"period_preset"`
+	PeriodStart    string   `json:"period_start"`
+	PeriodEnd      string   `json:"period_end"`
+	Template       string   `json:"template"`
+	TagSectionIDs  []string `json:"tag_section_ids"`
+	Intro          string   `json:"intro"`
+	Goals          string   `json:"goals"`
+	RefreshContent bool     `json:"refresh_content"`
+	// RoleJobID limits the packet to one role's wins and null means every win
+	// in the period. An absent key means no role on create and keeps the
+	// stored role on update, so a client that predates the field never clears
+	// it by accident.
+	RoleJobID optional[string] `json:"role_job_id"`
+	Items     []WriteItem      `json:"items"`
 }
 
 /* ---------------------------------- links -------------------------------- */

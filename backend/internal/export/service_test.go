@@ -93,6 +93,7 @@ func TestExportPacketJSONShape(t *testing.T) {
 	created := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 	rank := 1
 	note := "Shipped early"
+	roleLabel := "Senior Engineer, Acme"
 
 	tests := []struct {
 		name       string
@@ -129,7 +130,32 @@ func TestExportPacketJSONShape(t *testing.T) {
 				`"highlight_rank":1`, `"note":"Shipped early"`, `"content":{"title":"Win"}`,
 				`"label":"Manager"`, `"open_count":3`,
 			},
-			banned: []string{"token", "source_id", `"revoked_at"`},
+			banned: []string{"token", "source_id", `"revoked_at"`, "role"},
+		},
+		{
+			name: "packet limited to a role",
+			packet: exportPacket{
+				Title:      "Role",
+				RoleLabel:  &roleLabel,
+				Document:   json.RawMessage(`{}`),
+				Items:      []exportPacketItem{},
+				ShareLinks: []exportShareLink{},
+			},
+			wantSubstr: []string{`"role_label":"Senior Engineer, Acme"`},
+			banned:     []string{"role_job_id", "role_deleted"},
+		},
+		{
+			name: "packet whose role was deleted",
+			packet: exportPacket{
+				Title:       "Deleted role",
+				RoleLabel:   &roleLabel,
+				RoleDeleted: true,
+				Document:    json.RawMessage(`{}`),
+				Items:       []exportPacketItem{},
+				ShareLinks:  []exportShareLink{},
+			},
+			wantSubstr: []string{`"role_label":"Senior Engineer, Acme"`, `"role_deleted":true`},
+			banned:     []string{"role_job_id"},
 		},
 	}
 

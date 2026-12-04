@@ -399,6 +399,9 @@ func main() {
 		// Wins
 		verified.GET("/wins", winHandler.List)
 		verified.POST("/wins", winHandler.Create)
+		// /wins/role-backfill is registered before /wins/:id.
+		verified.GET("/wins/role-backfill", winHandler.RoleBackfillPreview)
+		verified.POST("/wins/role-backfill", winHandler.RoleBackfill)
 		verified.GET("/wins/:id", winHandler.Get)
 		verified.PUT("/wins/:id", winHandler.Update)
 		verified.DELETE("/wins/:id", winHandler.Delete)

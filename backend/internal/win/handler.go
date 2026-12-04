@@ -1,7 +1,9 @@
 package win
 
 import (
+	"errors"
 	"log/slog"
+	"net/http"
 	"strconv"
 	"strings"
 
@@ -38,16 +40,12 @@ func (h *Handler) List(c *gin.Context) {
 		Offset:   offset,
 	}
 
-	// A well formed ID that is not one of the user's roles simply matches
-	// nothing, because the query is already scoped to the user's wins.
-	if raw := c.Query("job_id"); raw != "" {
-		jobID, err := uuid.Parse(raw)
-		if err != nil {
-			response.BadRequest(c, "invalid job_id")
-			return
-		}
-		params.JobID = &jobID
+	jobID, noJob, err := parseJobFilter(c.Query("job_id"))
+	if err != nil {
+		response.BadRequest(c, "invalid job_id")
+		return
 	}
+	params.JobID, params.NoJob = jobID, noJob
 
 	wins, total, err := h.svc.List(c.Request.Context(), userID, params)
 	if err != nil {
@@ -67,6 +65,50 @@ func (h *Handler) List(c *gin.Context) {
 		"wins":  wins,
 		"total": total,
 	})
+}
+
+// parseJobFilter reads the job_id list filter: empty for every win, "none" for
+// wins with no role, else a role id. A well formed ID that is not one of the
+// user's roles simply matches nothing, because the query is already scoped to
+// the user's wins.
+func parseJobFilter(raw string) (*uuid.UUID, bool, error) {
+	switch raw {
+	case "":
+		return nil, false, nil
+	case "none":
+		return nil, true, nil
+	}
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		return nil, false, err
+	}
+	return &id, false, nil
+}
+
+// RoleBackfillPreview serves GET /wins/role-backfill.
+func (h *Handler) RoleBackfillPreview(c *gin.Context) {
+	userID := c.MustGet("user_id").(uuid.UUID)
+	out, err := h.svc.PreviewRoleBackfill(c.Request.Context(), userID)
+	if err != nil {
+		response.InternalError(c, err)
+		return
+	}
+	response.OK(c, out)
+}
+
+// RoleBackfill serves POST /wins/role-backfill.
+func (h *Handler) RoleBackfill(c *gin.Context) {
+	userID := c.MustGet("user_id").(uuid.UUID)
+	out, err := h.svc.RoleBackfill(c.Request.Context(), userID)
+	if errors.Is(err, ErrRolesChanged) {
+		response.Error(c, http.StatusConflict, err.Error())
+		return
+	}
+	if err != nil {
+		response.InternalError(c, err)
+		return
+	}
+	response.OK(c, out)
 }
 
 type createWinRequest struct {

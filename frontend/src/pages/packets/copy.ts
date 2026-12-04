@@ -24,6 +24,21 @@ export function refreshMessage(result: NonNullable<BuilderState["refreshResult"]
   const clauses: string[] = [];
   if (updated > 0) clauses.push(`${updated} ${updated === 1 ? "item" : "items"} updated`);
   if (added > 0) clauses.push(`${added} new ${added === 1 ? "win" : "wins"} added unticked`);
+  if (cause === "role_moved") {
+    return `${removed} ${removed === 1 ? "item was" : "items were"} removed because ${
+      removed === 1 ? "it is" : "they are"
+    } no longer linked to this packet's role. Nothing is shared until you save.`;
+  }
+  if (cause === "role") {
+    const changes = clauses.length > 0 ? `${capitalise(joinNames(clauses))}. ` : "";
+    const roleRemoved =
+      removed > 0
+        ? `${removed} ${removed === 1 ? "item was" : "items were"} removed because ${
+            removed === 1 ? "it is" : "they are"
+          } not linked to this role. `
+        : "";
+    return `Wins to include changed. ${changes}${roleRemoved}Nothing is shared until you save.`;
+  }
   // Deletion in another tab and re-dating outside the period look the same here.
   const removedText =
     removed === 1

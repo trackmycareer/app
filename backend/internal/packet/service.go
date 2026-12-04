@@ -54,13 +54,22 @@ func invalid(format string, args ...any) error {
 	return &ValidationError{msg: fmt.Sprintf(format, args...)}
 }
 
+// ErrRoleNotFound is returned when a packet's role is unknown or another
+// user's. It is a ValidationError so the builder can show it inline (422).
+var ErrRoleNotFound error = &ValidationError{msg: "role not found"}
+
+var errRoleDeletedChoose error = &ValidationError{
+	msg: "the role this packet was limited to has been deleted. Choose a role or include all wins",
+}
+
 // sourceRows is the raw builder source for a date range, before the skill
 // evidence is narrowed to the returned wins and certifications.
 type sourceRows struct {
-	Wins            []SourceWin
-	Certs           []SourceCert
-	Skills          []SourceSkill
-	LatestWinBefore *types.Date
+	Wins             []SourceWin
+	Certs            []SourceCert
+	Skills           []SourceSkill
+	LatestWinBefore  *types.Date
+	UnlinkedWinCount int
 }
 
 type linkStats struct {
@@ -79,7 +88,7 @@ type repo interface {
 	CurrentSources(ctx context.Context, userID uuid.UUID, winIDs, certIDs, skillIDs []uuid.UUID) (CurrentSources, error)
 	TagNames(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]string, error)
 	UserName(ctx context.Context, userID uuid.UUID) (string, error)
-	SourceWindow(ctx context.Context, userID uuid.UUID, from, to types.Date, winLimit int) (sourceRows, error)
+	SourceWindow(ctx context.Context, userID uuid.UUID, from, to types.Date, roleID *uuid.UUID, winLimit int) (sourceRows, error)
 	CreatePacket(ctx context.Context, p *Packet, items []Item) error
 	UpdatePacket(ctx context.Context, p *Packet, items []Item) error
 	DeletePacket(ctx context.Context, userID, id uuid.UUID) error
@@ -228,6 +237,9 @@ func summarise(p Packet, items []Item, st linkStats, d Drift) Summary {
 		Links:            st.Counts,
 		AnyActiveOpened:  st.AnyActiveOpened,
 		DriftCount:       d.Edited + d.Added + d.Deleted,
+		RoleJobID:        p.RoleJobID,
+		RoleLabel:        p.RoleLabel,
+		RoleDeleted:      p.roleDeleted(),
 	}
 }
 
@@ -250,8 +262,12 @@ func (s *Service) currentFor(ctx context.Context, userID uuid.UUID, items []Item
 	return cur, nil
 }
 
-// Source returns everything the builder needs for a date range.
-func (s *Service) Source(ctx context.Context, userID uuid.UUID, fromRaw, toRaw string) (Source, error) {
+// Source returns everything the builder needs for a date range. A non-nil
+// roleID limits wins, the skills derived from them and the counts to that
+// role; certifications are unchanged. Because certifications are not limited,
+// a skill whose only evidence is a certification in the period is still
+// returned under a role, and its win evidence is narrowed to the role's wins.
+func (s *Service) Source(ctx context.Context, userID uuid.UUID, fromRaw, toRaw string, roleID *uuid.UUID) (Source, error) {
 	from, to, err := validatePeriod(fromRaw, toRaw)
 	if err != nil {
 		return Source{}, err
@@ -260,7 +276,10 @@ func (s *Service) Source(ctx context.Context, userID uuid.UUID, fromRaw, toRaw s
 	ctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
 
-	rows, err := s.repo.SourceWindow(ctx, userID, from, to, maxSourceWins+1)
+	rows, err := s.repo.SourceWindow(ctx, userID, from, to, roleID, maxSourceWins+1)
+	if errors.Is(err, ErrRoleNotFound) {
+		return Source{}, err
+	}
 	if err != nil {
 		return Source{}, fmt.Errorf("loading packet source: %w", err)
 	}
@@ -275,10 +294,11 @@ func (s *Service) Source(ctx context.Context, userID uuid.UUID, fromRaw, toRaw s
 // certification, and drops skills left with none.
 func narrowSource(rows sourceRows) Source {
 	out := Source{
-		Wins:            rows.Wins,
-		Certifications:  rows.Certs,
-		Skills:          []SourceSkill{},
-		LatestWinBefore: rows.LatestWinBefore,
+		Wins:             rows.Wins,
+		Certifications:   rows.Certs,
+		Skills:           []SourceSkill{},
+		LatestWinBefore:  rows.LatestWinBefore,
+		UnlinkedWinCount: rows.UnlinkedWinCount,
 	}
 	if out.Wins == nil {
 		out.Wins = []SourceWin{}
@@ -340,6 +360,9 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req WriteRequest
 		return Detail{}, err
 	}
 	if err := s.repo.CreatePacket(ctx, p, items); err != nil {
+		if errors.Is(err, ErrRoleNotFound) {
+			return Detail{}, err
+		}
 		return Detail{}, fmt.Errorf("creating packet: %w", err)
 	}
 	return s.detail(ctx, userID, p.ID)
@@ -355,6 +378,9 @@ func (s *Service) Update(ctx context.Context, userID, id uuid.UUID, req WriteReq
 	}
 	v, err := validateWrite(req)
 	if err != nil {
+		return Detail{}, err
+	}
+	if err := keepRoleWhenAbsent(&v, existing); err != nil {
 		return Detail{}, err
 	}
 	stored, err := s.repo.ListItems(ctx, userID, []uuid.UUID{id})
@@ -374,6 +400,20 @@ func (s *Service) Update(ctx context.Context, userID, id uuid.UUID, req WriteReq
 		return Detail{}, err
 	}
 	return s.detail(ctx, userID, id)
+}
+
+// keepRoleWhenAbsent applies the stored role when an update omits role_job_id.
+// A deleted role cannot be kept: keeping it would mean dropping every live win
+// and clearing it would widen the packet, so the user has to choose.
+func keepRoleWhenAbsent(v *validWrite, existing Packet) error {
+	if v.roleSet {
+		return nil
+	}
+	if existing.roleDeleted() {
+		return errRoleDeletedChoose
+	}
+	v.roleID = existing.RoleJobID
+	return nil
 }
 
 // write resolves the items and builds the snapshot onto p. Nothing from the
@@ -426,6 +466,7 @@ func (s *Service) write(ctx context.Context, p *Packet, stored []Item, v validWr
 	p.TagSectionIDs = v.tagIDs
 	p.Intro = v.intro
 	p.Goals = v.goals
+	p.RoleJobID = v.roleID
 	p.Document = buildDocument(documentInput{
 		Title:         v.title,
 		SenderName:    name,
@@ -462,6 +503,8 @@ type validWrite struct {
 	start, end                            types.Date
 	tagIDs                                []uuid.UUID
 	refresh                               bool
+	roleSet                               bool // role_job_id key was present
+	roleID                                *uuid.UUID
 	items                                 []validItem
 }
 
@@ -530,6 +573,17 @@ func validateWrite(req WriteRequest) (validWrite, error) {
 	}
 	if runeLen(v.goals) > maxLongTextLen {
 		return v, invalid("goals must be at most %d characters", maxLongTextLen)
+	}
+
+	v.roleSet = req.RoleJobID.Set
+	if req.RoleJobID.Value != nil {
+		if raw := strings.TrimSpace(*req.RoleJobID.Value); raw != "" {
+			id, err := uuid.Parse(raw)
+			if err != nil {
+				return v, ErrRoleNotFound
+			}
+			v.roleID = &id
+		}
 	}
 
 	if v.template == TemplateByTag {
@@ -605,6 +659,12 @@ func validateWrite(req WriteRequest) (validWrite, error) {
 
 // resolveItems applies the contract's content rules to every requested item.
 // Stored items absent from the request are dropped by omission.
+//
+// When the packet is limited to a role, a live win linked to any other role,
+// or to none, is dropped whatever the client sent, as the builder does when
+// the filter changes. Keeping it as an excluded row would still count its
+// edits as drift. A deleted win has no current role, so it follows the usual
+// saved copy rules.
 func resolveItems(v validWrite, stored []Item, cur CurrentSources) ([]Item, error) {
 	previous := make(map[itemKey]Item, len(stored))
 	for _, it := range stored {
@@ -622,6 +682,9 @@ func resolveItems(v validWrite, stored []Item, cur CurrentSources) ([]Item, erro
 			Note:          req.note,
 		}
 		exists := it.loadCurrent(cur)
+		if exists && it.SourceType == TypeWin && v.roleID != nil && cur.WinRoles[it.SourceID] != *v.roleID {
+			continue
+		}
 
 		switch {
 		case !had && !exists:

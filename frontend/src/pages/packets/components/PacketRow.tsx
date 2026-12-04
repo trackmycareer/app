@@ -32,6 +32,7 @@ export function SharePills({ packet }: { packet: PacketSummary }) {
   );
 }
 
+/** Owner-only meta line. The role limit must never reach the shared view. */
 export function packetMeta(packet: PacketSummary) {
   return (
     <MetaLine
@@ -39,6 +40,9 @@ export function packetMeta(packet: PacketSummary) {
         formatDateRange(packet.period_start, packet.period_end),
         templateName(packet.template),
         plural(packet.item_count, "item", "items"),
+        packet.role_deleted
+          ? "Limited to a deleted role"
+          : packet.role_label && `Wins from ${packet.role_label} only`,
       ]}
     />
   );

@@ -41,8 +41,23 @@ type ListParams struct {
 	Category string
 	TagID    string
 	JobID    *uuid.UUID
-	From     string
-	To       string
-	Limit    int
-	Offset   int
+	// NoJob lists only wins with no role. It takes precedence over JobID.
+	NoJob  bool
+	From   string
+	To     string
+	Limit  int
+	Offset int
+}
+
+// RoleBackfillPreview counts the user's unlinked wins by how many of their
+// roles cover the win's date.
+type RoleBackfillPreview struct {
+	Linkable  int `json:"linkable"`
+	Ambiguous int `json:"ambiguous"`
+}
+
+// RoleBackfillResult reports a backfill run. Ambiguous wins are left alone.
+type RoleBackfillResult struct {
+	Linked    int `json:"linked"`
+	Ambiguous int `json:"ambiguous"`
 }
