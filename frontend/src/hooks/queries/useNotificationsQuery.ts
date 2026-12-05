@@ -64,12 +64,14 @@ export function useReminderPreferencesQuery() {
   });
 }
 
-export function useUpdateReminderPreferencesMutation() {
+export function useUpdateReminderPreferencesMutation({ toastOnError = true } = {}) {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (data: Partial<NotificationPreferences>) =>
-      apiClient.notifications.updatePreferences(data).then((res) => res.data.data),
+      apiClient.notifications
+        .updatePreferences(data, { silent: !toastOnError })
+        .then((res) => res.data.data),
     onMutate: async (patch) => {
       await queryClient.cancelQueries({ queryKey: notificationKeys.preferences() });
       const previous = queryClient.getQueryData<NotificationPreferences>(
@@ -84,7 +86,7 @@ export function useUpdateReminderPreferencesMutation() {
       if (context?.previous) {
         queryClient.setQueryData(notificationKeys.preferences(), context.previous);
       }
-      toast.error("Failed to update reminder preferences. Please try again.");
+      if (toastOnError) toast.error("Failed to update reminder preferences. Please try again.");
     },
     onSuccess: (data) => {
       queryClient.setQueryData(notificationKeys.preferences(), data);

@@ -36,7 +36,9 @@ export function RequireAuth() {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    const next = `${location.pathname}${location.search}`;
+    const to = next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`;
+    return <Navigate to={to} state={{ from: location }} replace />;
   }
 
   if (user && !user.email_verified) {

@@ -118,7 +118,7 @@ export default function CertificationsList() {
             <div
               className="rounded-[var(--radius-lg)] border
                 border-[var(--color-error)]/30 bg-[var(--color-error)]/5
-                p-4 text-center text-sm text-[var(--color-error)]"
+                p-4 text-center text-sm text-[var(--color-error-text)]"
               role="alert"
             >
               Failed to load certifications. Please try again later.
@@ -167,7 +167,7 @@ export default function CertificationsList() {
                           <span
                             className="inline-flex items-center rounded-full
                                 bg-[var(--color-warning)]/10 px-2 py-0.5 text-xs
-                                font-medium text-[var(--color-warning)]"
+                                font-medium text-[var(--color-warning-text)]"
                             title="Expiring within 90 days"
                           >
                             Expiring soon

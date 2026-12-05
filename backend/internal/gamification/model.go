@@ -34,7 +34,8 @@ type UserBadge struct {
 	AwardedAt time.Time `json:"awarded_at"`
 }
 
-// UserStreak tracks daily activity streaks for a user.
+// UserStreak tracks the consecutive local days on which a user logged a win.
+// FreezeUsedAt is the latest missed day covered by a weekly freeze.
 type UserStreak struct {
 	UserID        uuid.UUID   `json:"user_id"`
 	CurrentStreak int         `json:"current_streak"`
@@ -42,6 +43,9 @@ type UserStreak struct {
 	LastActiveOn  *types.Date `json:"last_active_on,omitempty"`
 	FreezeUsedAt  *types.Date `json:"freeze_used_at,omitempty"`
 	UpdatedAt     time.Time   `json:"updated_at"`
+	RulesVersion  int         `json:"-"`
+	// FreezeAvailableThisWeek is computed on read, never stored.
+	FreezeAvailableThisWeek bool `json:"freeze_available_this_week"`
 }
 
 // ActivityLog records a single user action for heatmap and streak calculation.

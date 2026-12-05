@@ -12,9 +12,9 @@ export const STATUS_COLOURS: Record<string, { bg: string; text: string }> = {
     text: "text-[var(--text-tertiary)]",
   },
   studying: { bg: "bg-[var(--accent-default)]/10", text: "text-[var(--accent-default)]" },
-  scheduled: { bg: "bg-[var(--color-warning)]/10", text: "text-[var(--color-warning)]" },
-  passed: { bg: "bg-[var(--color-success)]/10", text: "text-[var(--color-success)]" },
-  expired: { bg: "bg-[var(--color-error)]/10", text: "text-[var(--color-error)]" },
+  scheduled: { bg: "bg-[var(--color-warning)]/10", text: "text-[var(--color-warning-text)]" },
+  passed: { bg: "bg-[var(--color-success)]/10", text: "text-[var(--color-success-text)]" },
+  expired: { bg: "bg-[var(--color-error)]/10", text: "text-[var(--color-error-text)]" },
 };
 
 export function StatusBadge({ status }: { status: string }) {

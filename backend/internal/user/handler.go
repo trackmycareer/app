@@ -16,6 +16,7 @@ import (
 	"github.com/trackmycareer/app/internal/password"
 	"github.com/trackmycareer/app/internal/storage"
 	"github.com/trackmycareer/app/pkg/response"
+	"github.com/trackmycareer/app/pkg/types"
 )
 
 // DomainCleaner is an optional interface for cleaning up custom domain
@@ -333,6 +334,39 @@ func (h *Handler) UpdateNewsletter(c *gin.Context) {
 	}
 
 	response.OK(c, u)
+}
+
+type updateTimezoneRequest struct {
+	Timezone    string `json:"timezone"`
+	OnlyIfUnset bool   `json:"only_if_unset"`
+}
+
+// UpdateTimezone stores the user's IANA time zone. With only_if_unset the SPA
+// bootstrap can report the browser zone without overwriting a stored one.
+func (h *Handler) UpdateTimezone(c *gin.Context) {
+	userID := c.MustGet("user_id").(uuid.UUID)
+
+	var req updateTimezoneRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, response.FormatBindingError(err))
+		return
+	}
+	if _, err := types.ValidateTimezone(req.Timezone); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+
+	stored, changed, err := h.repo.SetTimezone(c.Request.Context(), userID, req.Timezone, req.OnlyIfUnset)
+	if err != nil {
+		response.InternalError(c, err)
+		return
+	}
+
+	var tz *string
+	if stored != "" {
+		tz = &stored
+	}
+	response.OK(c, gin.H{"timezone": tz, "changed": changed})
 }
 
 // AcceptTerms records the current user's acceptance of the Terms of Service and

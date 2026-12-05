@@ -31,14 +31,14 @@ func (r *Repository) Create(ctx context.Context, n *Notification) (bool, error) 
 	}
 	err := r.pool.QueryRow(ctx,
 		`INSERT INTO notifications
-			(id, user_id, type, title, body, related_certification_id, reminder_for_date, read_at, email_sent_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		ON CONFLICT (related_certification_id, type, reminder_for_date)
-			WHERE related_certification_id IS NOT NULL
+			(id, user_id, type, title, body, related_certification_id, related_job_id,
+			 link, dedup_key, reminder_for_date, read_at, email_sent_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		ON CONFLICT (dedup_key) WHERE dedup_key IS NOT NULL
 		DO NOTHING
 		RETURNING created_at`,
-		n.ID, n.UserID, n.Type, n.Title, n.Body, n.RelatedCertificationID,
-		n.ReminderForDate, n.ReadAt, n.EmailSentAt,
+		n.ID, n.UserID, n.Type, n.Title, n.Body, n.RelatedCertificationID, n.RelatedJobID,
+		n.Link, n.DedupKey, n.ReminderForDate, n.ReadAt, n.EmailSentAt,
 	).Scan(&n.CreatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -66,8 +66,8 @@ func (r *Repository) ListByUser(ctx context.Context, userID uuid.UUID, params Li
 	}
 
 	query := fmt.Sprintf(
-		`SELECT id, user_id, type, title, body, related_certification_id,
-			reminder_for_date, read_at, email_sent_at, created_at
+		`SELECT id, user_id, type, title, body, related_certification_id, related_job_id,
+			link, reminder_for_date, read_at, email_sent_at, created_at
 		FROM notifications %s ORDER BY created_at DESC LIMIT $2 OFFSET $3`,
 		where,
 	)
@@ -83,7 +83,7 @@ func (r *Repository) ListByUser(ctx context.Context, userID uuid.UUID, params Li
 		var n Notification
 		if err := rows.Scan(
 			&n.ID, &n.UserID, &n.Type, &n.Title, &n.Body,
-			&n.RelatedCertificationID, &n.ReminderForDate, &n.ReadAt,
+			&n.RelatedCertificationID, &n.RelatedJobID, &n.Link, &n.ReminderForDate, &n.ReadAt,
 			&n.EmailSentAt, &n.CreatedAt,
 		); err != nil {
 			return nil, 0, fmt.Errorf("scanning notification: %w", err)
@@ -142,10 +142,10 @@ func (r *Repository) UnreadCount(ctx context.Context, userID uuid.UUID) (int, er
 func (r *Repository) GetPreferences(ctx context.Context, userID uuid.UUID) (Preferences, error) {
 	var p Preferences
 	err := r.pool.QueryRow(ctx,
-		`SELECT enabled, remind_90, remind_30, remind_7, channel_email, channel_in_app
+		`SELECT enabled, remind_90, remind_30, remind_7, channel_email, channel_in_app, review_lead_weeks
 		FROM reminder_preferences WHERE user_id = $1`,
 		userID,
-	).Scan(&p.Enabled, &p.Remind90, &p.Remind30, &p.Remind7, &p.ChannelEmail, &p.ChannelInApp)
+	).Scan(&p.Enabled, &p.Remind90, &p.Remind30, &p.Remind7, &p.ChannelEmail, &p.ChannelInApp, &p.ReviewLeadWeeks)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return DefaultPreferences(), nil
@@ -158,12 +158,14 @@ func (r *Repository) GetPreferences(ctx context.Context, userID uuid.UUID) (Pref
 func (r *Repository) UpsertPreferences(ctx context.Context, userID uuid.UUID, p Preferences) error {
 	_, err := r.pool.Exec(ctx,
 		`INSERT INTO reminder_preferences
-			(user_id, enabled, remind_90, remind_30, remind_7, channel_email, channel_in_app, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+			(user_id, enabled, remind_90, remind_30, remind_7, channel_email, channel_in_app,
+			 review_lead_weeks, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
 		ON CONFLICT (user_id) DO UPDATE SET
 			enabled = $2, remind_90 = $3, remind_30 = $4, remind_7 = $5,
-			channel_email = $6, channel_in_app = $7, updated_at = NOW()`,
+			channel_email = $6, channel_in_app = $7, review_lead_weeks = $8, updated_at = NOW()`,
 		userID, p.Enabled, p.Remind90, p.Remind30, p.Remind7, p.ChannelEmail, p.ChannelInApp,
+		p.ReviewLeadWeeks,
 	)
 	if err != nil {
 		return fmt.Errorf("upserting reminder preferences: %w", err)

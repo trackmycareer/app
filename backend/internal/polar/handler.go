@@ -24,12 +24,14 @@ func NewHandler(client *Client, cfg config.Config) *Handler {
 
 type configResponse struct {
 	PolarEnabled bool `json:"polar_enabled"`
+	EmailEnabled bool `json:"email_enabled"`
 }
 
 func GetConfigHandler(cfg config.Config) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		response.OK(c, configResponse{
 			PolarEnabled: cfg.PolarEnabled(),
+			EmailEnabled: cfg.EmailEnabled(),
 		})
 	}
 }

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import { Button } from "@/components/Button";
 import { Notice } from "@/components/Notice";
 import { RoleBackfillDialog } from "@/components/RoleBackfillDialog";
@@ -54,6 +54,8 @@ interface BuilderPeriodCardProps {
   onTagSectionsChange: (ids: string[], message?: string) => void;
   customFromRef: React.Ref<HTMLInputElement>;
   customToRef: React.Ref<HTMLInputElement>;
+  /** Shown first in the step, such as the review prefill explanation. */
+  notice?: ReactNode;
 }
 
 export function BuilderPeriodCard(props: BuilderPeriodCardProps) {
@@ -68,6 +70,7 @@ export function BuilderPeriodCard(props: BuilderPeriodCardProps) {
 
   return (
     <BuilderStepCard step={1} title="Period and template">
+      {props.notice}
       <PeriodPicker
         preset={props.preset}
         jobId={props.jobId}

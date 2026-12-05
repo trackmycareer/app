@@ -155,7 +155,7 @@ export function MFAChallenge({ mfaSession, methods, onSuccess, onCancel }: MFACh
           </div>
           {error && (
             <p
-              className="rounded-[var(--radius-md)] bg-[var(--color-error)]/10 px-3 py-2 text-sm text-[var(--color-error)]"
+              className="rounded-[var(--radius-md)] bg-[var(--color-error)]/10 px-3 py-2 text-sm text-[var(--color-error-text)]"
               role="alert"
             >
               {error}
@@ -175,7 +175,7 @@ export function MFAChallenge({ mfaSession, methods, onSuccess, onCancel }: MFACh
           </p>
           {error && (
             <p
-              className="rounded-[var(--radius-md)] bg-[var(--color-error)]/10 px-3 py-2 text-sm text-[var(--color-error)]"
+              className="rounded-[var(--radius-md)] bg-[var(--color-error)]/10 px-3 py-2 text-sm text-[var(--color-error-text)]"
               role="alert"
             >
               {error}
@@ -210,7 +210,7 @@ export function MFAChallenge({ mfaSession, methods, onSuccess, onCancel }: MFACh
           </p>
           {error && (
             <p
-              className="rounded-[var(--radius-md)] bg-[var(--color-error)]/10 px-3 py-2 text-sm text-[var(--color-error)]"
+              className="rounded-[var(--radius-md)] bg-[var(--color-error)]/10 px-3 py-2 text-sm text-[var(--color-error-text)]"
               role="alert"
             >
               {error}

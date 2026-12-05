@@ -9,6 +9,7 @@ import { SkillAutocomplete } from "@/components/SkillAutocomplete";
 import { SpinnerIcon, CloseIcon } from "@/components/icons";
 import { FormActionBar } from "@/components/FormActionBar";
 import { UnsavedChangesModal } from "@/components/UnsavedChangesModal";
+import { RecordLoadError, isNotFoundError } from "@/components/search/ItemGoneNotice";
 import { useFormSnapshot } from "@/hooks/useFormSnapshot";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import {
@@ -36,7 +37,14 @@ export default function SkillForm() {
   const navigate = useNavigate();
   const isEditing = !!id;
 
-  const { data: existingSkill, isLoading: isLoadingSkill } = useSkillQuery(id ?? "");
+  const {
+    data: existingSkill,
+    isLoading: isLoadingSkill,
+    error: skillError,
+    refetch: refetchSkill,
+  } = useSkillQuery(id ?? "");
+  // A record that no longer exists replaces the form, so it must not hold the page.
+  const recordGone = isEditing && isNotFoundError(skillError);
   const createMutation = useCreateSkillMutation();
   const updateMutation = useUpdateSkillMutation();
   const addEvidenceMutation = useAddEvidenceMutation();
@@ -85,7 +93,7 @@ export default function SkillForm() {
     { name, category, proficiency, notes },
     isEditing ? populated : true,
   );
-  const { blocker, allowLeave } = useUnsavedChangesGuard(dirty);
+  const { blocker, allowLeave } = useUnsavedChangesGuard(dirty && !recordGone);
 
   const handleDiscard = useCallback(() => {
     setNameError("");
@@ -236,6 +244,22 @@ export default function SkillForm() {
             aria-hidden="true"
           />
           <span className="sr-only">Loading skill...</span>
+        </div>
+      </>
+    );
+  }
+
+  if (isEditing && skillError && (recordGone || !existingSkill)) {
+    return (
+      <>
+        <Topbar title="Edit Skill" />
+        <div className="mx-auto max-w-2xl p-4 lg:p-6">
+          <RecordLoadError
+            error={skillError}
+            typeLabel="skill"
+            listPath="/skills"
+            onRetry={() => void refetchSkill()}
+          />
         </div>
       </>
     );

@@ -74,7 +74,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
           </p>
         )}
         {error && (
-          <p id={errorId} className="text-xs text-[var(--color-error)]" role="alert">
+          <p id={errorId} className="text-xs text-[var(--color-error-text)]" role="alert">
             {error}
           </p>
         )}

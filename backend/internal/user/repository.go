@@ -20,7 +20,7 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool}
 }
 
-const userColumns = `id, email, password_hash, name, avatar_url, provider, provider_id, is_admin, username, bio, location, headline, open_to_work, profile_visibility, email_verified, email_verified_at, newsletter_opt_in, newsletter_opt_in_at, is_one_time_supporter, is_subscriber, supporter_since, polar_customer_id, mfa_enabled, token_version, terms_accepted_at, terms_version, created_at, updated_at`
+const userColumns = `id, email, password_hash, name, avatar_url, provider, provider_id, is_admin, username, bio, location, headline, open_to_work, profile_visibility, email_verified, email_verified_at, newsletter_opt_in, newsletter_opt_in_at, is_one_time_supporter, is_subscriber, supporter_since, polar_customer_id, mfa_enabled, token_version, terms_accepted_at, terms_version, timezone, created_at, updated_at`
 
 func scanUser(row pgx.Row) (User, error) {
 	var u User
@@ -34,7 +34,7 @@ func scanUser(row pgx.Row) (User, error) {
 		&u.NewsletterOptIn, &u.NewsletterOptInAt,
 		&u.IsOneTimeSupporter, &u.IsSubscriber, &u.SupporterSince, &u.PolarCustomerID,
 		&u.MFAEnabled, &u.TokenVersion,
-		&u.TermsAcceptedAt, &u.TermsVersion,
+		&u.TermsAcceptedAt, &u.TermsVersion, &u.Timezone,
 		&u.CreatedAt, &u.UpdatedAt,
 	)
 	return u, err
@@ -186,7 +186,7 @@ func (r *Repository) List(ctx context.Context, search string, limit, offset int)
 			&u.NewsletterOptIn, &u.NewsletterOptInAt,
 			&u.IsOneTimeSupporter, &u.IsSubscriber, &u.SupporterSince, &u.PolarCustomerID,
 			&u.MFAEnabled, &u.TokenVersion,
-			&u.TermsAcceptedAt, &u.TermsVersion,
+			&u.TermsAcceptedAt, &u.TermsVersion, &u.Timezone,
 			&u.CreatedAt, &u.UpdatedAt,
 		); err != nil {
 			return nil, 0, fmt.Errorf("scanning user: %w", err)
@@ -222,6 +222,38 @@ func (r *Repository) UpdateNewsletterOptIn(ctx context.Context, userID uuid.UUID
 		`UPDATE users SET newsletter_opt_in = $2, newsletter_opt_in_at = NOW(), updated_at = NOW() WHERE id = $1`,
 		userID, optIn)
 	return err
+}
+
+// SetTimezone stores a validated IANA zone name. With onlyIfUnset it never
+// replaces a stored zone, so the SPA can report the browser zone on every
+// session without moving a user who is travelling. It returns the zone now
+// stored and whether this call changed it.
+func (r *Repository) SetTimezone(ctx context.Context, id uuid.UUID, tz string, onlyIfUnset bool) (string, bool, error) {
+	var stored *string
+	err := r.pool.QueryRow(ctx,
+		`UPDATE users SET timezone = $2, updated_at = NOW()
+		WHERE id = $1 AND ($3 = FALSE OR timezone IS NULL) AND timezone IS DISTINCT FROM $2
+		RETURNING timezone`,
+		id, tz, onlyIfUnset,
+	).Scan(&stored)
+	if err == nil {
+		return tz, true, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", false, fmt.Errorf("updating timezone: %w", err)
+	}
+
+	err = r.pool.QueryRow(ctx, `SELECT timezone FROM users WHERE id = $1`, id).Scan(&stored)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", false, fmt.Errorf("user not found")
+		}
+		return "", false, fmt.Errorf("reading timezone: %w", err)
+	}
+	if stored == nil {
+		return "", false, nil
+	}
+	return *stored, false, nil
 }
 
 func (r *Repository) Delete(ctx context.Context, id uuid.UUID) error {

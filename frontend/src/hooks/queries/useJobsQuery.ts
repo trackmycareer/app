@@ -1,8 +1,9 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
-import type { Job } from "@/types";
+import type { JobPayload } from "@/types";
 import { winKeys } from "@/hooks/queries/useWinsQuery";
+import { reviewKeys } from "@/hooks/queries/useReviewsQuery";
 
 export const jobKeys = {
   all: ["jobs"] as const,
@@ -31,11 +32,13 @@ export function useCreateJobMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: Partial<Job>) => apiClient.jobs.create(data).then((res) => res.data.data),
+    mutationFn: (data: JobPayload) => apiClient.jobs.create(data).then((res) => res.data.data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: jobKeys.lists() });
       // Wins embed the role's title and company, and lose the link when a role is deleted.
       queryClient.invalidateQueries({ queryKey: winKeys.all });
+      // Review months, end dates and deletions all change upcoming reviews.
+      queryClient.invalidateQueries({ queryKey: reviewKeys.all });
       toast.success("Role added successfully");
     },
   });
@@ -45,12 +48,14 @@ export function useUpdateJobMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<Job> }) =>
+    mutationFn: ({ id, data }: { id: string; data: JobPayload }) =>
       apiClient.jobs.update(id, data).then((res) => res.data.data),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: jobKeys.lists() });
       // Wins embed the role's title and company, and lose the link when a role is deleted.
       queryClient.invalidateQueries({ queryKey: winKeys.all });
+      // Review months, end dates and deletions all change upcoming reviews.
+      queryClient.invalidateQueries({ queryKey: reviewKeys.all });
       queryClient.invalidateQueries({
         queryKey: jobKeys.detail(variables.id),
       });
@@ -68,6 +73,8 @@ export function useDeleteJobMutation() {
       queryClient.invalidateQueries({ queryKey: jobKeys.lists() });
       // Wins embed the role's title and company, and lose the link when a role is deleted.
       queryClient.invalidateQueries({ queryKey: winKeys.all });
+      // Review months, end dates and deletions all change upcoming reviews.
+      queryClient.invalidateQueries({ queryKey: reviewKeys.all });
       toast.success("Role deleted");
     },
   });

@@ -234,3 +234,46 @@ func TestLabelOr(t *testing.T) {
 		})
 	}
 }
+
+func TestWeeklyPromptLine(t *testing.T) {
+	paused := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name string
+		wp   *exportWeeklyPrompt
+		want string
+	}{
+		{"never set", nil, ""},
+		{"off", &exportWeeklyPrompt{Weekday: 5, Slot: "afternoon"}, "Off"},
+		{"on", &exportWeeklyPrompt{Enabled: true, Weekday: 5, Slot: "afternoon"}, "Fridays at 15:00"},
+		{"paused", &exportWeeklyPrompt{Enabled: true, Weekday: 1, Slot: "morning", PausedAt: &paused}, "Mondays at 09:00 (paused)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := weeklyPromptLine(tt.wp); got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestReviewCycleLine(t *testing.T) {
+	next := mustDate(t, "2027-01-14")
+	tests := []struct {
+		name string
+		job  exportJob
+		want string
+	}{
+		{"no months", exportJob{ReviewMonths: []int{}}, ""},
+		{"one month, reminders off", exportJob{ReviewMonths: []int{3}}, "March, reminders off"},
+		{"two months", exportJob{ReviewMonths: []int{1, 7}, ReviewReminders: true}, "January and July, reminders on"},
+		{"three months with a date", exportJob{ReviewMonths: []int{1, 4, 10}, ReviewNextDate: &next, ReviewReminders: true},
+			"January, April and October, next on 14 January 2027, reminders on"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := reviewCycleLine(tt.job); got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

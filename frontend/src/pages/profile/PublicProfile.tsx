@@ -91,12 +91,12 @@ export default function PublicProfile() {
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-2xl font-bold text-[var(--text-primary)]">{profile.name}</h1>
                 {profile.open_to_work === "actively_looking" && (
-                  <span className="inline-flex items-center rounded-full bg-[var(--color-success)]/10 px-2.5 py-0.5 text-xs font-medium text-[var(--color-success)]">
+                  <span className="inline-flex items-center rounded-full bg-[var(--color-success)]/10 px-2.5 py-0.5 text-xs font-medium text-[var(--color-success-text)]">
                     Actively looking for work
                   </span>
                 )}
                 {profile.open_to_work === "open" && (
-                  <span className="inline-flex items-center rounded-full bg-[var(--color-info)]/10 px-2.5 py-0.5 text-xs font-medium text-[var(--color-info)]">
+                  <span className="inline-flex items-center rounded-full bg-[var(--color-info)]/10 px-2.5 py-0.5 text-xs font-medium text-[var(--color-info-text)]">
                     Open to opportunities
                   </span>
                 )}

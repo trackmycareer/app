@@ -45,6 +45,8 @@ import { BuilderIntroCard } from "./BuilderIntroCard";
 import { BuilderPeriodCard } from "./BuilderPeriodCard";
 import { BuilderSaveBar } from "./BuilderSaveBar";
 import { PacketPreviewPane } from "./PacketPreviewPane";
+import { PrefillNotice } from "./PrefillNotice";
+import type { ReviewPrefillInfo } from "./PrefillNotice";
 
 interface BuilderWorkspaceProps {
   packet?: PacketDetail;
@@ -52,6 +54,10 @@ interface BuilderWorkspaceProps {
   tags: Tag[];
   initialFrom?: string | null;
   initialTo?: string | null;
+  /** Role to limit wins to, from a review reminder link. Must be one of `jobs`. */
+  initialRoleJobId?: string | null;
+  /** Set when opened from a review reminder; explains the prefilled period. */
+  prefill?: ReviewPrefillInfo | null;
   refreshOnLoad: boolean;
 }
 
@@ -80,8 +86,12 @@ function initState(props: BuilderWorkspaceProps, today: string): BuilderState {
   const job = currentJobs(props.jobs, today)[0];
   const hasQuery = !!props.initialFrom && !!props.initialTo;
   const preset: PeriodPreset = hasQuery ? "custom" : job ? "current_job" : "last_6_months";
-  // A packet about the current role starts with that role's wins only.
-  const limited = preset === "current_job" && !!job;
+  const linkedRole = props.initialRoleJobId
+    ? props.jobs.find((j) => j.id === props.initialRoleJobId)
+    : undefined;
+  // A packet about the current role starts with that role's wins only, and so
+  // does one opened for a specific role's review.
+  const limited = !!linkedRole || (preset === "current_job" && !!job);
   return builderReducer(initialBuilderState, {
     type: "init_new",
     preset,
@@ -89,7 +99,7 @@ function initState(props: BuilderWorkspaceProps, today: string): BuilderState {
     customFrom: props.initialFrom ?? "",
     customTo: props.initialTo ?? "",
     roleMode: limited ? "one" : "all",
-    roleJobId: limited ? job.id : "",
+    roleJobId: linkedRole ? linkedRole.id : limited && job ? job.id : "",
   });
 }
 
@@ -109,6 +119,7 @@ export function BuilderWorkspace(props: BuilderWorkspaceProps) {
   const [roleError, setRoleError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const { message, announce } = useAnnouncer();
+  const [showPrefill, setShowPrefill] = useState(!isEdit && !!props.prefill);
 
   const titleRef = useRef<HTMLInputElement>(null);
   const customFromRef = useRef<HTMLInputElement>(null);
@@ -606,7 +617,19 @@ export function BuilderWorkspace(props: BuilderWorkspaceProps) {
               }
               template={state.template}
               tagSectionIds={state.tagSectionIds}
+              notice={
+                showPrefill && props.prefill ? (
+                  <PrefillNotice
+                    info={props.prefill}
+                    onChange={() => customFromRef.current?.focus()}
+                  />
+                ) : null
+              }
               onPeriodChange={(patch) => {
+                if (showPrefill) {
+                  setShowPrefill(false);
+                  announce("Period changed");
+                }
                 // Custom starts from the dates currently shown, so switching to it is not a jump.
                 if (patch.preset === "custom" && range && !state.customFrom && !state.customTo) {
                   patch = { ...patch, customFrom: range.from, customTo: range.to };

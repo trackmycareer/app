@@ -90,24 +90,29 @@ func (r *Repository) AddPoints(ctx context.Context, userID uuid.UUID, points int
 // Streaks
 // ---------------------------------------------------------------------------
 
+const streakColumns = `user_id, current_streak, longest_streak, last_active_on, freeze_used_at, updated_at, rules_version`
+
+func scanStreak(row pgx.Row, s *UserStreak) error {
+	return row.Scan(&s.UserID, &s.CurrentStreak, &s.LongestStreak, &s.LastActiveOn, &s.FreezeUsedAt, &s.UpdatedAt, &s.RulesVersion)
+}
+
 // GetOrCreateStreak returns the user's streak record, creating one if absent.
 func (r *Repository) GetOrCreateStreak(ctx context.Context, userID uuid.UUID) (*UserStreak, error) {
 	var s UserStreak
-	err := r.pool.QueryRow(ctx,
+	err := scanStreak(r.pool.QueryRow(ctx,
 		`INSERT INTO user_streaks (user_id)
 		VALUES ($1)
 		ON CONFLICT (user_id) DO NOTHING
-		RETURNING user_id, current_streak, longest_streak, last_active_on, freeze_used_at, updated_at`,
+		RETURNING `+streakColumns,
 		userID,
-	).Scan(&s.UserID, &s.CurrentStreak, &s.LongestStreak, &s.LastActiveOn, &s.FreezeUsedAt, &s.UpdatedAt)
+	), &s)
 
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			err = r.pool.QueryRow(ctx,
-				`SELECT user_id, current_streak, longest_streak, last_active_on, freeze_used_at, updated_at
-				FROM user_streaks WHERE user_id = $1`,
+			err = scanStreak(r.pool.QueryRow(ctx,
+				`SELECT `+streakColumns+` FROM user_streaks WHERE user_id = $1`,
 				userID,
-			).Scan(&s.UserID, &s.CurrentStreak, &s.LongestStreak, &s.LastActiveOn, &s.FreezeUsedAt, &s.UpdatedAt)
+			), &s)
 			if err != nil {
 				return nil, fmt.Errorf("fetching user streak: %w", err)
 			}
@@ -122,14 +127,134 @@ func (r *Repository) GetOrCreateStreak(ctx context.Context, userID uuid.UUID) (*
 func (r *Repository) UpdateStreak(ctx context.Context, streak *UserStreak) error {
 	_, err := r.pool.Exec(ctx,
 		`UPDATE user_streaks
-		SET current_streak = $2, longest_streak = $3, last_active_on = $4, freeze_used_at = $5, updated_at = NOW()
+		SET current_streak = $2, longest_streak = $3, last_active_on = $4, freeze_used_at = $5,
+		    rules_version = $6, updated_at = NOW()
 		WHERE user_id = $1`,
 		streak.UserID, streak.CurrentStreak, streak.LongestStreak, streak.LastActiveOn, streak.FreezeUsedAt,
+		streak.RulesVersion,
 	)
 	if err != nil {
 		return fmt.Errorf("updating streak: %w", err)
 	}
 	return nil
+}
+
+// WithStreakLock runs fn against the user's streak row while holding a row
+// lock (SELECT ... FOR UPDATE), so concurrent win creations cannot both read
+// the same state and lose an increment. The row is created if absent. When fn
+// returns true the row is written back before the transaction commits.
+func (r *Repository) WithStreakLock(ctx context.Context, userID uuid.UUID, fn func(st *UserStreak) (bool, error)) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("beginning streak transaction: %w", err)
+	}
+	// Rollback after a successful Commit is a no-op.
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO user_streaks (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`,
+		userID,
+	); err != nil {
+		return fmt.Errorf("ensuring user streak: %w", err)
+	}
+
+	var st UserStreak
+	if err := scanStreak(tx.QueryRow(ctx,
+		`SELECT `+streakColumns+` FROM user_streaks WHERE user_id = $1 FOR UPDATE`,
+		userID,
+	), &st); err != nil {
+		return fmt.Errorf("locking user streak: %w", err)
+	}
+
+	write, err := fn(&st)
+	if err != nil {
+		return err
+	}
+	if write {
+		if _, err := tx.Exec(ctx,
+			`UPDATE user_streaks
+			SET current_streak = $2, longest_streak = $3, last_active_on = $4, freeze_used_at = $5,
+			    rules_version = $6, updated_at = NOW()
+			WHERE user_id = $1`,
+			st.UserID, st.CurrentStreak, st.LongestStreak, st.LastActiveOn, st.FreezeUsedAt, st.RulesVersion,
+		); err != nil {
+			return fmt.Errorf("writing user streak: %w", err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("committing streak transaction: %w", err)
+	}
+	return nil
+}
+
+// UserTimezone returns the user's stored IANA zone name, or nil when none is
+// stored or the user no longer exists.
+func (r *Repository) UserTimezone(ctx context.Context, userID uuid.UUID) (*string, error) {
+	var tz *string
+	err := r.pool.QueryRow(ctx, `SELECT timezone FROM users WHERE id = $1`, userID).Scan(&tz)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("fetching user timezone: %w", err)
+	}
+	return tz, nil
+}
+
+// WinCreatedTimes returns the creation instant of every win the user owns,
+// oldest first, for replaying a streak under the current rules.
+func (r *Repository) WinCreatedTimes(ctx context.Context, userID uuid.UUID) ([]time.Time, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT created_at FROM wins WHERE user_id = $1 ORDER BY created_at`,
+		userID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("querying win times: %w", err)
+	}
+	defer rows.Close()
+
+	times := []time.Time{}
+	for rows.Next() {
+		var t time.Time
+		if err := rows.Scan(&t); err != nil {
+			return nil, fmt.Errorf("scanning win time: %w", err)
+		}
+		times = append(times, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating win times: %w", err)
+	}
+	return times, nil
+}
+
+// ListLegacyStreakUserIDs returns up to limit user IDs, in ascending order
+// after the given cursor, whose streak row predates the current rules.
+func (r *Repository) ListLegacyStreakUserIDs(ctx context.Context, rulesVersion int, after uuid.UUID, limit int) ([]uuid.UUID, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT user_id FROM user_streaks
+		WHERE rules_version < $1 AND user_id > $2
+		ORDER BY user_id
+		LIMIT $3`,
+		rulesVersion, after, limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("listing legacy streaks: %w", err)
+	}
+	defer rows.Close()
+
+	var ids []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scanning legacy streak user ID: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating legacy streaks: %w", err)
+	}
+	return ids, nil
 }
 
 // ---------------------------------------------------------------------------

@@ -41,7 +41,7 @@ export function BadgeCard({ badge }: BadgeCardProps) {
       )}
       <div className="mt-auto pt-2">
         {badge.earned && badge.awarded_at ? (
-          <p className="text-xs text-[var(--color-success)]">
+          <p className="text-xs text-[var(--color-success-text)]">
             Earned on{" "}
             {new Date(badge.awarded_at).toLocaleDateString("en-GB", {
               day: "numeric",

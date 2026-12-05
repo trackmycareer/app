@@ -106,6 +106,8 @@ type updatePreferencesRequest struct {
 	Remind7      *bool `json:"remind_7"`
 	ChannelEmail *bool `json:"channel_email"`
 	ChannelInApp *bool `json:"channel_in_app"`
+	// ReviewLeadWeeks must be 2, 4 or 6.
+	ReviewLeadWeeks *int `json:"review_lead_weeks"`
 }
 
 func (h *Handler) UpdatePreferences(c *gin.Context) {
@@ -140,6 +142,13 @@ func (h *Handler) UpdatePreferences(c *gin.Context) {
 	}
 	if req.ChannelInApp != nil {
 		prefs.ChannelInApp = *req.ChannelInApp
+	}
+	if req.ReviewLeadWeeks != nil {
+		if !ValidReviewLeadWeeks(*req.ReviewLeadWeeks) {
+			response.BadRequest(c, "review_lead_weeks must be 2, 4 or 6")
+			return
+		}
+		prefs.ReviewLeadWeeks = *req.ReviewLeadWeeks
 	}
 
 	if err := h.svc.UpdatePreferences(c.Request.Context(), userID, prefs); err != nil {

@@ -174,7 +174,7 @@ export function Autocomplete({
         className={[
           "ml-2 inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none",
           badge.variant === "success"
-            ? "bg-[var(--color-success)]/15 text-[var(--color-success)]"
+            ? "bg-[var(--color-success)]/15 text-[var(--color-success-text)]"
             : "bg-[var(--bg-elevated)] text-[var(--text-tertiary)]",
         ].join(" ")}
       >
@@ -309,7 +309,7 @@ export function Autocomplete({
       </ul>
 
       {error && (
-        <p id={errorId} className="text-xs text-[var(--color-error)]" role="alert">
+        <p id={errorId} className="text-xs text-[var(--color-error-text)]" role="alert">
           {error}
         </p>
       )}

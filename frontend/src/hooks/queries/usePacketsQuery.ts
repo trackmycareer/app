@@ -1,6 +1,14 @@
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api";
 import type { PacketWrite } from "@/types";
+import { reviewKeys } from "./useReviewsQuery";
+import { notificationKeys } from "./useNotificationsQuery";
+
+// A saved role packet hides the upcoming review card and its reminder.
+function invalidateReviewState(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: reviewKeys.all });
+  queryClient.invalidateQueries({ queryKey: notificationKeys.all });
+}
 
 export const packetKeys = {
   all: ["packets"] as const,
@@ -56,6 +64,7 @@ export function useCreatePacketMutation() {
     onSuccess: (packet) => {
       queryClient.setQueryData(packetKeys.detail(packet.id), packet);
       queryClient.invalidateQueries({ queryKey: packetKeys.lists() });
+      invalidateReviewState(queryClient);
     },
   });
 }
@@ -70,6 +79,7 @@ export function useUpdatePacketMutation() {
     onSuccess: (packet) => {
       queryClient.setQueryData(packetKeys.detail(packet.id), packet);
       queryClient.invalidateQueries({ queryKey: packetKeys.lists() });
+      invalidateReviewState(queryClient);
     },
   });
 }
@@ -83,6 +93,7 @@ export function useDeletePacketMutation() {
     onSuccess: (_data, id) => {
       queryClient.removeQueries({ queryKey: packetKeys.detail(id) });
       queryClient.invalidateQueries({ queryKey: packetKeys.lists() });
+      invalidateReviewState(queryClient);
     },
   });
 }

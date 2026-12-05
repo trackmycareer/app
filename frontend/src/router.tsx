@@ -46,6 +46,9 @@ const PacketsList = lazy(() => import("@/pages/packets/PacketsList"));
 const PacketBuilder = lazy(() => import("@/pages/packets/PacketBuilder"));
 const PacketDetail = lazy(() => import("@/pages/packets/PacketDetail"));
 const SharedPacket = lazy(() => import("@/pages/shared/SharedPacket"));
+const UnsubscribePage = lazy(() => import("@/pages/email/UnsubscribePage"));
+const ResumePage = lazy(() => import("@/pages/email/ResumePage"));
+const SearchPage = lazy(() => import("@/pages/search/SearchPage"));
 
 function SuspenseWrapper({ children }: { children: React.ReactNode }) {
   return (
@@ -149,6 +152,24 @@ export const router = createBrowserRouter([
     element: (
       <SuspenseWrapper>
         <SharedPacket />
+      </SuspenseWrapper>
+    ),
+  },
+  // Weekly prompt email actions (no auth, no app layout). Neither page acts on
+  // load, because mail link scanners open every URL in a message.
+  {
+    path: "/unsubscribe/:token",
+    element: (
+      <SuspenseWrapper>
+        <UnsubscribePage />
+      </SuspenseWrapper>
+    ),
+  },
+  {
+    path: "/resume/:token",
+    element: (
+      <SuspenseWrapper>
+        <ResumePage />
       </SuspenseWrapper>
     ),
   },
@@ -345,6 +366,14 @@ export const router = createBrowserRouter([
             element: (
               <SuspenseWrapper>
                 <SkillForm />
+              </SuspenseWrapper>
+            ),
+          },
+          {
+            path: "search",
+            element: (
+              <SuspenseWrapper>
+                <SearchPage />
               </SuspenseWrapper>
             ),
           },

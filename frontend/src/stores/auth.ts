@@ -3,6 +3,7 @@ import { persist, createJSONStorage, devtools } from "zustand/middleware";
 import type {} from "@redux-devtools/extension";
 import type { User } from "@/types";
 import { apiClient } from "@/lib/api";
+import { queryClient } from "@/lib/queryClient";
 
 interface AuthState {
   user: User | null;
@@ -41,6 +42,10 @@ export const useAuthStore = create<AuthState>()(
             false,
             "auth/logout",
           );
+          // Cached server data belongs to the user who just left. Without this a
+          // second user in the same tab could see the first user's cached
+          // records or search results until they went stale.
+          queryClient.clear();
         },
 
         setAccessToken: (accessToken: string) => {

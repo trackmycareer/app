@@ -11,6 +11,9 @@ import { Select } from "@/components/Select";
 import { Modal } from "@/components/Modal";
 import { ToggleSwitch } from "@/components/ToggleSwitch";
 import { ReminderPreferences } from "@/components/ReminderPreferences";
+import { ReminderGroup } from "@/components/reminders/ReminderGroup";
+import { WeeklyPromptCard } from "@/components/reminders/WeeklyPromptCard";
+import { ReviewLeadTimeCard } from "@/components/reminders/ReviewLeadTimeCard";
 import { FormActionBar } from "@/components/FormActionBar";
 import { UnsavedChangesModal } from "@/components/UnsavedChangesModal";
 import { SpinnerIcon, LinkIcon, VerifiedBadgeIcon, ExternalLinkIcon } from "@/components/icons";
@@ -456,7 +459,7 @@ export default function ProfileSettings() {
         <div className="mx-auto max-w-2xl p-4 lg:p-6">
           <div
             className="rounded-[var(--radius-lg)] border border-[var(--color-error)]/30
-              bg-[var(--color-error)]/5 p-4 text-center text-sm text-[var(--color-error)]"
+              bg-[var(--color-error)]/5 p-4 text-center text-sm text-[var(--color-error-text)]"
             role="alert"
           >
             Failed to load profile settings. Please try again later.
@@ -515,7 +518,7 @@ export default function ProfileSettings() {
                     onChange={handleAvatarUpload}
                   />
                   {avatarError && (
-                    <p className="text-xs text-[var(--color-error)]">{avatarError}</p>
+                    <p className="text-xs text-[var(--color-error-text)]">{avatarError}</p>
                   )}
                 </div>
               </div>
@@ -760,8 +763,8 @@ export default function ProfileSettings() {
                     role="status"
                     className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
                       customDomain.status === "failed"
-                        ? "bg-[var(--color-error)]/10 text-[var(--color-error)]"
-                        : "bg-amber-500/10 text-[var(--color-warning)]"
+                        ? "bg-[var(--color-error)]/10 text-[var(--color-error-text)]"
+                        : "bg-[var(--color-warning)]/10 text-[var(--color-warning-text)]"
                     }`}
                   >
                     <span className="sr-only">Domain status: </span>
@@ -811,8 +814,8 @@ export default function ProfileSettings() {
                   role="status"
                   className={`inline-flex items-center rounded-full px-2 py-0.5 font-medium ${
                     customDomain.ssl_status === "active"
-                      ? "bg-green-500/10 text-[var(--color-success)]"
-                      : "bg-amber-500/10 text-[var(--color-warning)]"
+                      ? "bg-[var(--color-success)]/10 text-[var(--color-success-text)]"
+                      : "bg-[var(--color-warning)]/10 text-[var(--color-warning-text)]"
                   }`}
                 >
                   <span className="sr-only">SSL status: </span>
@@ -850,7 +853,7 @@ export default function ProfileSettings() {
                   </span>
                   <span
                     role="status"
-                    className="inline-flex items-center rounded-full bg-green-500/10 px-2 py-0.5 text-xs font-medium text-[var(--color-success)]"
+                    className="inline-flex items-center rounded-full bg-[var(--color-success)]/10 px-2 py-0.5 text-xs font-medium text-[var(--color-success-text)]"
                   >
                     <span className="sr-only">Domain status: </span>
                     Active
@@ -987,7 +990,7 @@ export default function ProfileSettings() {
                         {linkedin?.verified && <VerifiedBadgeIcon />}
                       </div>
                       {linkedin ? (
-                        <p className="text-xs text-[var(--color-success)]">
+                        <p className="text-xs text-[var(--color-success-text)]">
                           {linkedin.profile_url}
                         </p>
                       ) : (
@@ -1049,7 +1052,7 @@ export default function ProfileSettings() {
                         {github?.verified && <VerifiedBadgeIcon />}
                       </div>
                       {github ? (
-                        <p className="text-xs text-[var(--color-success)]">{github.profile_url}</p>
+                        <p className="text-xs text-[var(--color-success-text)]">{github.profile_url}</p>
                       ) : (
                         <p className="text-xs text-[var(--text-tertiary)]">Not connected</p>
                       )}
@@ -1117,7 +1120,7 @@ export default function ProfileSettings() {
                         </div>
                         {website ? (
                           <p
-                            className={`text-xs ${website.verified ? "text-[var(--color-success)]" : "text-[var(--color-warning)]"}`}
+                            className={`text-xs ${website.verified ? "text-[var(--color-success-text)]" : "text-[var(--color-warning-text)]"}`}
                           >
                             {website.verified ? website.profile_url : "Pending verification"}
                           </p>
@@ -1330,16 +1333,16 @@ export default function ProfileSettings() {
               <span className="text-[var(--text-secondary)]">{user?.email}</span>
               {user?.email_verified ? (
                 <span
-                  className="inline-flex items-center gap-1 rounded-full bg-green-500/10
-                    px-2 py-0.5 text-xs font-medium text-[var(--color-success)]"
+                  className="inline-flex items-center gap-1 rounded-full bg-[var(--color-success)]/10
+                    px-2 py-0.5 text-xs font-medium text-[var(--color-success-text)]"
                 >
                   <VerifiedBadgeIcon width={12} height={12} />
                   Verified
                 </span>
               ) : (
                 <span
-                  className="inline-flex items-center rounded-full bg-amber-500/10
-                    px-2 py-0.5 text-xs font-medium text-[var(--color-warning)]"
+                  className="inline-flex items-center rounded-full bg-[var(--color-warning)]/10
+                    px-2 py-0.5 text-xs font-medium text-[var(--color-warning-text)]"
                 >
                   Unverified
                 </span>
@@ -1399,15 +1402,19 @@ export default function ProfileSettings() {
           </p>
         </section>
 
-        {/* Renewal reminders */}
-        <ReminderPreferences />
+        {/* Reminders: email footers and in-app links deep link to #reminders */}
+        <ReminderGroup>
+          <ReminderPreferences headingLevel="h3" title="Certificate renewals" />
+          <WeeklyPromptCard />
+          <ReviewLeadTimeCard />
+        </ReminderGroup>
 
         {/* Danger zone */}
         <section
           className="rounded-[var(--radius-xl)] border border-red-300 bg-[var(--bg-surface)] p-5"
           aria-label="Danger zone"
         >
-          <h2 className="mb-2 text-base font-semibold text-[var(--color-error)]">Danger zone</h2>
+          <h2 className="mb-2 text-base font-semibold text-[var(--color-error-text)]">Danger zone</h2>
           <p className="mb-4 text-sm text-[var(--text-secondary)]">
             Permanently delete your account and all associated data.
           </p>
@@ -1457,7 +1464,7 @@ export default function ProfileSettings() {
             )}
 
             {deleteError && (
-              <p className="text-sm text-[var(--color-error)]" role="alert">
+              <p className="text-sm text-[var(--color-error-text)]" role="alert">
                 {deleteError}
               </p>
             )}

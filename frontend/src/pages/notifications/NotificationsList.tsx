@@ -8,6 +8,7 @@ import {
   useMarkNotificationReadMutation,
   useMarkAllNotificationsReadMutation,
 } from "@/hooks/queries/useNotificationsQuery";
+import { destinationFor } from "@/lib/notifications";
 import type { Notification } from "@/types";
 
 const PAGE_SIZE = 20;
@@ -20,13 +21,6 @@ function formatDate(iso: string): string {
     hour: "2-digit",
     minute: "2-digit",
   });
-}
-
-function destinationFor(n: Notification): string | null {
-  if (n.related_certification_id) {
-    return `/certifications/${n.related_certification_id}/edit`;
-  }
-  return null;
 }
 
 export default function NotificationsList() {
@@ -85,7 +79,7 @@ export default function NotificationsList() {
         ) : isError ? (
           <div
             className="rounded-[var(--radius-lg)] border border-[var(--color-error)]/30
-              bg-[var(--color-error)]/5 p-4 text-center text-sm text-[var(--color-error)]"
+              bg-[var(--color-error)]/5 p-4 text-center text-sm text-[var(--color-error-text)]"
             role="alert"
           >
             Failed to load notifications. Please try again later.
@@ -97,8 +91,8 @@ export default function NotificationsList() {
           >
             <BellIcon width={28} height={28} className="text-[var(--text-tertiary)]" />
             <p className="text-sm text-[var(--text-secondary)]">You're all caught up.</p>
-            <p className="text-xs text-[var(--text-tertiary)]">
-              Renewal reminders for your certifications will appear here.
+            <p className="text-xs text-[var(--text-secondary)]">
+              Certificate renewal and performance review reminders will appear here.
             </p>
           </div>
         ) : (
@@ -129,9 +123,9 @@ export default function NotificationsList() {
                         />
                       )}
                       <span className="text-sm font-semibold text-[var(--text-primary)]">
+                        {!n.read_at && <span className="sr-only">Unread: </span>}
                         {n.title}
                       </span>
-                      {!n.read_at && <span className="sr-only">(unread)</span>}
                     </span>
                     <span className="text-sm text-[var(--text-secondary)]">{n.body}</span>
                     <span className="text-xs text-[var(--text-tertiary)]">

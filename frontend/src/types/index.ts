@@ -20,8 +20,17 @@ export interface User {
   supporter_since: string | null;
   terms_accepted_at?: string | null;
   terms_version?: string | null;
+  /** IANA zone such as "Europe/London". Null until the browser has reported one. */
+  timezone?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** Public instance config from GET /config. */
+export interface AppConfig {
+  polar_enabled: boolean;
+  /** False when the instance has no SMTP server, so nothing can be emailed. */
+  email_enabled: boolean;
 }
 
 export interface AdminActivityCounts {
@@ -158,9 +167,22 @@ export interface Job {
   responsibilities: string | null;
   notes: string | null;
   sort_order: number;
+  review?: JobReview;
+  review_discovery_dismissed?: boolean;
   created_at: string;
   updated_at: string;
 }
+
+/** Performance review cycle for a role. Months are 1 (January) to 12. */
+export interface JobReview {
+  reminders: boolean;
+  months: number[];
+  /** Exact date overriding the month for the next review only. */
+  next_date: string | null;
+}
+
+/** Body for POST and PUT /jobs. On PUT, null resets the review cycle. */
+export type JobPayload = Partial<Omit<Job, "review">> & { review?: JobReview | null };
 
 // Per user working time used to turn day, hour and week rates into yearly
 // figures. hours_per_year may have one decimal place (e.g. 1462.5).
@@ -297,6 +319,7 @@ export interface UserStreak {
   current_streak: number;
   longest_streak: number;
   last_active_on: string | null;
+  freeze_available_this_week?: boolean;
 }
 
 export interface Award {
@@ -472,7 +495,8 @@ export type NotificationType =
   | "cert_expiry_90"
   | "cert_expiry_30"
   | "cert_expiry_7"
-  | "cert_expired";
+  | "cert_expired"
+  | "review_upcoming";
 
 export interface Notification {
   id: string;
@@ -480,6 +504,9 @@ export interface Notification {
   title: string;
   body: string;
   related_certification_id?: string | null;
+  related_job_id?: string | null;
+  /** In-app path to open. Always validated with isSafeInAppPath before use. */
+  link?: string | null;
   reminder_for_date?: string | null;
   read_at?: string | null;
   created_at: string;
@@ -497,6 +524,118 @@ export interface NotificationPreferences {
   remind_7: boolean;
   channel_email: boolean;
   channel_in_app: boolean;
+  review_lead_weeks: ReviewLeadWeeks;
+}
+
+export type ReviewLeadWeeks = 2 | 4 | 6;
+
+// Weekly prompt to log wins. Shapes follow
+// docs/superpowers/specs/2026-12-04-round1-plan-and-api-contract.md section 2.3.
+
+/** ISO weekday, 1 = Monday. The prompt can run Monday to Friday. */
+export type PromptWeekday = 1 | 2 | 3 | 4 | 5;
+
+export type PromptSlot = "morning" | "afternoon" | "evening";
+
+export interface WeeklyPrompt {
+  enabled: boolean;
+  status: "off" | "active" | "paused";
+  weekday: PromptWeekday;
+  slot: PromptSlot;
+  /** Local "HH:MM" for the slot. */
+  slot_time: string;
+  timezone: string | null;
+  paused_at: string | null;
+  /** SMTP configured and the address verified. */
+  email_available: boolean;
+  next_prompt_at: string | null;
+  offer_eligible: boolean;
+}
+
+export interface WeeklyPromptUpdate {
+  enabled?: boolean;
+  weekday?: PromptWeekday;
+  slot?: PromptSlot;
+  timezone?: string;
+}
+
+export interface PromptQuestion {
+  text: string;
+  category: string;
+}
+
+export interface WeeklyPromptWeek {
+  /** Local ISO Monday, "YYYY-MM-DD". */
+  week_start: string;
+  logged: boolean;
+}
+
+export interface WeeklyPromptSummary {
+  timezone: string | null;
+  current_week_start: string;
+  /** Always 8 entries, oldest first; the last is the current week. */
+  weeks: WeeklyPromptWeek[];
+  weeks_logged: number;
+  has_any_wins: boolean;
+  logged_this_week: boolean;
+  card: {
+    show: boolean;
+    hidden_until: string | null;
+    questions: PromptQuestion[];
+  };
+}
+
+export type EmailAction = "turn_off" | "turn_on" | "resume" | "pause";
+
+export interface EmailActionStatus {
+  purpose: "weekly_prompt";
+  weekly_prompt: {
+    enabled: boolean;
+    paused: boolean;
+    weekday: PromptWeekday;
+    slot: PromptSlot;
+    slot_time: string;
+    timezone: string | null;
+    next_prompt_at: string | null;
+  };
+}
+
+// Performance review reminders (section 2.6 of the round 1 contract).
+
+export type ReviewPrefillBasis = "last_packet" | "previous_review" | "role_start";
+
+export interface ReviewPrefill {
+  from: string;
+  basis: ReviewPrefillBasis;
+  capped: boolean;
+}
+
+export interface UpcomingReview {
+  job_id: string;
+  job_title: string;
+  company: string;
+  review_date: string;
+  /** True when review_date is an exact date rather than the first of a month. */
+  exact: boolean;
+  label: string;
+  reminder_from: string;
+  in_window: boolean;
+  days_until: number;
+  recent_packet: boolean;
+  prefill: ReviewPrefill;
+  packet_path: string;
+}
+
+export interface ReviewDiscovery {
+  job_id: string;
+  job_title: string;
+  company: string;
+}
+
+export interface ReviewsUpcoming {
+  lead_weeks: ReviewLeadWeeks;
+  upcoming: UpcomingReview[];
+  discovery: ReviewDiscovery[];
 }
 
 // Review packets. Shapes follow docs/superpowers/specs/2026-11-09-review-packet-api-contract.md.
@@ -725,4 +864,94 @@ export interface CreatedShareLink {
 export interface SharedPacket {
   document: PacketDocument;
   expires_at: string;
+}
+
+// Global search. The server decides what matches and which words to mark; the
+// client only renders segments as text and <mark>, never HTML.
+export type SearchType =
+  | "win"
+  | "job"
+  | "certification"
+  | "skill"
+  | "application"
+  | "packet"
+  | "tag";
+
+export interface SearchSegment {
+  text: string;
+  match: boolean;
+}
+
+interface SearchItemBase {
+  id: string;
+  title: SearchSegment[];
+  snippet: SearchSegment[] | null;
+  date: string | null;
+}
+
+export type SearchItem =
+  | (SearchItemBase & { type: "win"; meta: { category: string; tags: Tag[] } })
+  | (SearchItemBase & {
+      type: "job";
+      meta: { company: SearchSegment[]; start_date: string; end_date: string | null };
+    })
+  | (SearchItemBase & {
+      type: "certification";
+      meta: {
+        provider: SearchSegment[];
+        status: CertificationStatus;
+        earned_date: string | null;
+      };
+    })
+  | (SearchItemBase & {
+      type: "skill";
+      meta: { category: SearchSegment[] | null; proficiency: number };
+    })
+  | (SearchItemBase & {
+      type: "application";
+      meta: {
+        company: SearchSegment[];
+        status: ApplicationStatus;
+        applied_date: string | null;
+      };
+    })
+  | (SearchItemBase & {
+      type: "packet";
+      meta: { period_start: string; period_end: string; role_label: string | null };
+    })
+  | (SearchItemBase & { type: "tag"; meta: { colour: string; win_count: number } });
+
+export interface SearchGroup {
+  type: SearchType;
+  total: number;
+  items: SearchItem[];
+}
+
+export interface SearchPaletteResult {
+  searchable: boolean;
+  total: number;
+  groups: SearchGroup[];
+}
+
+export interface SearchResultsPage {
+  searchable: boolean;
+  type: SearchType;
+  counts: Record<SearchType, number> | null;
+  total: number;
+  items: SearchItem[];
+  offset: number;
+  next_offset: number | null;
+}
+
+export type SearchSort = "relevance" | "newest";
+
+export interface SearchResultsParams {
+  q: string;
+  type?: SearchType;
+  date_from?: string;
+  date_to?: string;
+  category?: string;
+  tag?: string;
+  sort?: SearchSort;
+  offset?: number;
 }

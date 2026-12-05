@@ -3,9 +3,56 @@ package job
 import (
 	"context"
 	"fmt"
+	"sort"
+	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/trackmycareer/app/pkg/types"
 )
+
+// maxReviewYearsAhead bounds the exact next review date.
+const maxReviewYearsAhead = 3
+
+// ValidationError carries a message that is safe to show the user (400).
+type ValidationError struct{ msg string }
+
+func (e *ValidationError) Error() string { return e.msg }
+
+// NormaliseReview validates a review cycle from a request and returns it with
+// months sorted and de-duplicated. A past next date is accepted (the UI warns
+// about it and scheduling ignores it); one more than three years ahead is not.
+func NormaliseReview(r Review, today time.Time) (Review, error) {
+	if len(r.Months) > 12 {
+		return Review{}, &ValidationError{"choose at most 12 review months"}
+	}
+	seen := make(map[int]bool, len(r.Months))
+	months := make([]int, 0, len(r.Months))
+	for _, m := range r.Months {
+		if m < 1 || m > 12 {
+			return Review{}, &ValidationError{"review months must be between 1 and 12"}
+		}
+		if !seen[m] {
+			seen[m] = true
+			months = append(months, m)
+		}
+	}
+	sort.Ints(months)
+	if r.Reminders && len(months) == 0 {
+		return Review{}, &ValidationError{"choose at least one review month"}
+	}
+
+	out := Review{Reminders: r.Reminders, Months: months}
+	if r.NextDate != nil && !r.NextDate.IsZero() {
+		limit := today.UTC().AddDate(maxReviewYearsAhead, 0, 0)
+		if r.NextDate.After(limit) {
+			return Review{}, &ValidationError{"next review date must be within 3 years"}
+		}
+		d := types.NewDate(r.NextDate.UTC())
+		out.NextDate = &d
+	}
+	return out, nil
+}
 
 var validEmploymentTypes = []string{
 	"full_time", "part_time", "contract", "freelance", "internship",
@@ -52,6 +99,9 @@ func (s *Service) Create(ctx context.Context, j *Job) error {
 	if !isValidWorkMode(j.WorkMode) {
 		return fmt.Errorf("invalid work_mode: %s", j.WorkMode)
 	}
+	if j.Review.Months == nil {
+		j.Review.Months = []int{}
+	}
 	j.ID = uuid.New()
 	return s.repo.Create(ctx, j)
 }
@@ -67,6 +117,11 @@ func (s *Service) Update(ctx context.Context, j *Job) error {
 		return fmt.Errorf("invalid work_mode: %s", j.WorkMode)
 	}
 	return s.repo.Update(ctx, j)
+}
+
+// DismissReviewDiscovery hides the "set review months" prompt for a role.
+func (s *Service) DismissReviewDiscovery(ctx context.Context, userID, jobID uuid.UUID) error {
+	return s.repo.DismissReviewDiscovery(ctx, userID, jobID)
 }
 
 func (s *Service) Delete(ctx context.Context, userID, jobID uuid.UUID) error {

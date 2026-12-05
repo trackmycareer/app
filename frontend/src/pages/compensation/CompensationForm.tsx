@@ -295,7 +295,7 @@ export default function CompensationForm() {
               {amountError && (
                 <p
                   id="comp-amounts-error"
-                  className="text-xs text-[var(--color-error)]"
+                  className="text-xs text-[var(--color-error-text)]"
                   role="alert"
                 >
                   {amountError}

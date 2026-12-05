@@ -10,6 +10,7 @@ import { Select } from "@/components/Select";
 import { SpinnerIcon } from "@/components/icons";
 import { FormActionBar } from "@/components/FormActionBar";
 import { UnsavedChangesModal } from "@/components/UnsavedChangesModal";
+import { RecordLoadError, isNotFoundError } from "@/components/search/ItemGoneNotice";
 import { useFormSnapshot } from "@/hooks/useFormSnapshot";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import {
@@ -31,7 +32,14 @@ export default function CertificationForm() {
   const navigate = useNavigate();
   const isEditing = !!id;
 
-  const { data: existingCert, isLoading: isLoadingCert } = useCertQuery(id ?? "");
+  const {
+    data: existingCert,
+    isLoading: isLoadingCert,
+    error: certError,
+    refetch: refetchCert,
+  } = useCertQuery(id ?? "");
+  // A record that no longer exists replaces the form, so it must not hold the page.
+  const recordGone = isEditing && isNotFoundError(certError);
   const createMutation = useCreateCertMutation();
   const updateMutation = useUpdateCertMutation();
 
@@ -65,7 +73,7 @@ export default function CertificationForm() {
     },
     isEditing ? populated : true,
   );
-  const { blocker, allowLeave } = useUnsavedChangesGuard(dirty);
+  const { blocker, allowLeave } = useUnsavedChangesGuard(dirty && !recordGone);
 
   const handleDiscard = useCallback(() => {
     setNameError("");
@@ -177,6 +185,22 @@ export default function CertificationForm() {
             aria-hidden="true"
           />
           <span className="sr-only">Loading certification...</span>
+        </div>
+      </>
+    );
+  }
+
+  if (isEditing && certError && (recordGone || !existingCert)) {
+    return (
+      <>
+        <Topbar title="Edit Certification" />
+        <div className="mx-auto max-w-2xl p-4 lg:p-6">
+          <RecordLoadError
+            error={certError}
+            typeLabel="certification"
+            listPath="/certifications"
+            onRetry={() => void refetchCert()}
+          />
         </div>
       </>
     );

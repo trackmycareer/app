@@ -2,6 +2,7 @@ import axios from "axios";
 import type { AxiosError } from "axios";
 import { toast } from "sonner";
 import { API_URL } from "@/lib/constants";
+import { queryClient } from "@/lib/queryClient";
 import { useAuthStore } from "@/stores/auth";
 import type {
   User,
@@ -12,6 +13,14 @@ import type {
   RoleBackfillResult,
   Tag,
   Job,
+  JobPayload,
+  AppConfig,
+  WeeklyPrompt,
+  WeeklyPromptUpdate,
+  WeeklyPromptSummary,
+  EmailAction,
+  EmailActionStatus,
+  ReviewsUpcoming,
   Compensation,
   WorkingTime,
   Application,
@@ -45,6 +54,9 @@ import type {
   ShareLinkExpiryDays,
   CreatedShareLink,
   SharedPacket,
+  SearchPaletteResult,
+  SearchResultsPage,
+  SearchResultsParams,
 } from "@/types";
 
 const api = axios.create({
@@ -124,6 +136,9 @@ api.interceptors.response.use(
               isAuthenticated: false,
               isLoading: false,
             });
+            // As on logout: the cache belongs to the user whose session ended,
+            // and the next person to sign in on this tab must not see it.
+            queryClient.clear();
             toast.error("Session expired. Please sign in again.");
           }
         }
@@ -154,7 +169,7 @@ api.interceptors.response.use(
 // Typed API client
 export const apiClient = {
   config: {
-    get: () => api.get<{ data: { polar_enabled: boolean } }>("/config"),
+    get: () => api.get<{ data: AppConfig }>("/config"),
   },
   support: {
     getCheckoutUrl: (type: "one_time" | "subscription") =>
@@ -220,6 +235,33 @@ export const apiClient = {
     updateNewsletter: (data: { opt_in: boolean }) =>
       api.put<{ data: User }>("/user/me/newsletter", data),
     acceptTerms: () => api.post<{ data: User }>("/user/me/accept-terms"),
+    // Silent: the bootstrap call runs in the background and the Reminders card
+    // shows its own inline error.
+    setTimezone: (data: { timezone: string; only_if_unset?: boolean }) =>
+      api.put<{ data: { timezone: string; changed: boolean } }>("/user/me/timezone", data, {
+        skipErrorToast: true,
+      }),
+  },
+  // Weekly prompt cards show inline errors with a retry, and the dashboard and
+  // wins page read the settings in the background, so every call is silent.
+  weeklyPrompt: {
+    get: () => api.get<{ data: WeeklyPrompt }>("/weekly-prompt", { skipErrorToast: true }),
+    update: (data: WeeklyPromptUpdate) =>
+      api.put<{ data: WeeklyPrompt }>("/weekly-prompt", data, { skipErrorToast: true }),
+    resume: () =>
+      api.post<{ data: WeeklyPrompt }>("/weekly-prompt/resume", null, { skipErrorToast: true }),
+    summary: () =>
+      api.get<{ data: WeeklyPromptSummary }>("/weekly-prompt/summary", { skipErrorToast: true }),
+    dismissCard: () =>
+      api.post<{ data: { hidden_until: string | null } }>("/weekly-prompt/card/dismiss", null, {
+        skipErrorToast: true,
+      }),
+    dismissOffer: () => api.post("/weekly-prompt/offer/dismiss", null, { skipErrorToast: true }),
+  },
+  reviews: {
+    // Cards on the packets page are optional extras; a failure hides them quietly.
+    upcoming: () =>
+      api.get<{ data: ReviewsUpcoming }>("/reviews/upcoming", { skipErrorToast: true }),
   },
   mfa: {
     getStatus: () => api.get<{ data: MFAStatus }>("/user/me/mfa/status"),
@@ -253,7 +295,8 @@ export const apiClient = {
     list: (params?: Record<string, string | number>) =>
       api.get<{ data: { wins: Win[]; total: number } }>("/wins", { params }),
     create: (data: WinPayload) => api.post<{ data: Win }>("/wins", data),
-    getById: (id: string) => api.get<{ data: Win }>(`/wins/${id}`),
+    // The edit page shows its own not found and error states.
+    getById: (id: string) => api.get<{ data: Win }>(`/wins/${id}`, { skipErrorToast: true }),
     update: (id: string, data: WinPayload) => api.put<{ data: Win }>(`/wins/${id}`, data),
     delete: (id: string) => api.delete(`/wins/${id}`),
     // The preview only decides whether to offer the action, so a failure stays quiet.
@@ -273,10 +316,12 @@ export const apiClient = {
   },
   jobs: {
     list: () => api.get<{ data: Job[] }>("/jobs"),
-    create: (data: Partial<Job>) => api.post<{ data: Job }>("/jobs", data),
-    getById: (id: string) => api.get<{ data: Job }>(`/jobs/${id}`),
-    update: (id: string, data: Partial<Job>) => api.put<{ data: Job }>(`/jobs/${id}`, data),
+    create: (data: JobPayload) => api.post<{ data: Job }>("/jobs", data),
+    getById: (id: string) => api.get<{ data: Job }>(`/jobs/${id}`, { skipErrorToast: true }),
+    update: (id: string, data: JobPayload) => api.put<{ data: Job }>(`/jobs/${id}`, data),
     delete: (id: string) => api.delete(`/jobs/${id}`),
+    dismissReviewDiscovery: (id: string) =>
+      api.post(`/jobs/${id}/review-discovery/dismiss`, null, { skipErrorToast: true }),
   },
   compensation: {
     list: () => api.get<{ data: Compensation[] }>("/compensation"),
@@ -290,7 +335,8 @@ export const apiClient = {
   applications: {
     list: () => api.get<{ data: Application[] }>("/applications"),
     create: (data: Partial<Application>) => api.post<{ data: Application }>("/applications", data),
-    getById: (id: string) => api.get<{ data: Application }>(`/applications/${id}`),
+    getById: (id: string) =>
+      api.get<{ data: Application }>(`/applications/${id}`, { skipErrorToast: true }),
     update: (id: string, data: Partial<Application>) =>
       api.put<{ data: Application }>(`/applications/${id}`, data),
     move: (id: string, data: { status: string; ordered_ids?: string[] }) =>
@@ -316,7 +362,8 @@ export const apiClient = {
       }),
     create: (data: Partial<Certification>) =>
       api.post<{ data: Certification }>("/certifications", data),
-    getById: (id: string) => api.get<{ data: Certification }>(`/certifications/${id}`),
+    getById: (id: string) =>
+      api.get<{ data: Certification }>(`/certifications/${id}`, { skipErrorToast: true }),
     update: (id: string, data: Partial<Certification>) =>
       api.put<{ data: Certification }>(`/certifications/${id}`, data),
     updateStatus: (id: string, status: string) =>
@@ -330,7 +377,7 @@ export const apiClient = {
   skills: {
     list: (params?: Record<string, string>) => api.get<{ data: Skill[] }>("/skills", { params }),
     create: (data: Partial<Skill>) => api.post<{ data: Skill }>("/skills", data),
-    getById: (id: string) => api.get<{ data: Skill }>(`/skills/${id}`),
+    getById: (id: string) => api.get<{ data: Skill }>(`/skills/${id}`, { skipErrorToast: true }),
     update: (id: string, data: Partial<Skill>) => api.put<{ data: Skill }>(`/skills/${id}`, data),
     delete: (id: string) => api.delete(`/skills/${id}`),
     addEvidence: (id: string, data: { evidence_type: string; evidence_id: string }) =>
@@ -340,6 +387,22 @@ export const apiClient = {
     search: (q: string) =>
       api.get<{ data: { results: SkillSearchResult[] } }>("/skills/search", {
         params: { q },
+      }),
+  },
+  // Global search. Both endpoints answer with their own inline error states, and
+  // the signal lets a newer keystroke abort a request still in flight.
+  search: {
+    palette: (q: string, signal?: AbortSignal) =>
+      api.get<{ data: SearchPaletteResult }>("/search", {
+        params: { q },
+        signal,
+        skipErrorToast: true,
+      }),
+    results: (params: SearchResultsParams, signal?: AbortSignal) =>
+      api.get<{ data: SearchResultsPage }>("/search/results", {
+        params,
+        signal,
+        skipErrorToast: true,
       }),
   },
   gamification: {
@@ -366,8 +429,10 @@ export const apiClient = {
     markRead: (id: string) => api.patch(`/notifications/${id}/read`),
     markAllRead: () => api.post<{ data: { marked_read: number } }>("/notifications/read-all"),
     getPreferences: () => api.get<{ data: NotificationPreferences }>("/notifications/preferences"),
-    updatePreferences: (data: Partial<NotificationPreferences>) =>
-      api.put<{ data: NotificationPreferences }>("/notifications/preferences", data),
+    updatePreferences: (data: Partial<NotificationPreferences>, opts: { silent?: boolean } = {}) =>
+      api.put<{ data: NotificationPreferences }>("/notifications/preferences", data, {
+        skipErrorToast: opts.silent,
+      }),
   },
   customDomain: {
     get: () => api.get<{ data: CustomDomain }>("/custom-domain"),
@@ -457,6 +522,22 @@ export const apiClient = {
         skipErrorToast: true,
         skipAuthRefresh: true,
       }),
+  },
+  // Actions taken from a weekly prompt email without signing in. Like the share
+  // link viewer: never toasts, never refreshes, and the same "not valid" page
+  // covers every failure.
+  emailActions: {
+    status: (token: string) =>
+      api.get<{ data: EmailActionStatus }>(`/email-actions/${encodeURIComponent(token)}`, {
+        skipErrorToast: true,
+        skipAuthRefresh: true,
+      }),
+    act: (token: string, action: EmailAction) =>
+      api.post<{ data: EmailActionStatus }>(
+        `/email-actions/${encodeURIComponent(token)}`,
+        { action },
+        { skipErrorToast: true, skipAuthRefresh: true },
+      ),
   },
   admin: {
     users: {
