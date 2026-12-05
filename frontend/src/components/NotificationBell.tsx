@@ -7,6 +7,7 @@ import {
   useMarkNotificationReadMutation,
   useMarkAllNotificationsReadMutation,
 } from "@/hooks/queries/useNotificationsQuery";
+import { destinationFor } from "@/lib/notifications";
 import type { Notification } from "@/types";
 
 function timeAgo(iso: string): string {
@@ -23,13 +24,6 @@ function timeAgo(iso: string): string {
     day: "numeric",
     month: "short",
   });
-}
-
-function destinationFor(n: Notification): string {
-  if (n.related_certification_id) {
-    return `/certifications/${n.related_certification_id}/edit`;
-  }
-  return "/notifications";
 }
 
 export function NotificationBell() {
@@ -86,7 +80,7 @@ export function NotificationBell() {
   const handleOpen = (notification: Notification) => {
     if (!notification.read_at) markRead.mutate(notification.id);
     setOpen(false);
-    navigate(destinationFor(notification));
+    navigate(destinationFor(notification) ?? "/notifications");
   };
 
   const unreadLabel = unread > 0 ? `, ${unread} unread` : "";
@@ -137,7 +131,7 @@ export function NotificationBell() {
                 }}
                 disabled={markAllRead.isPending}
                 className="rounded-[var(--radius-sm)] px-1.5 py-1 text-xs font-medium
-                  text-[var(--accent-default)] hover:text-[var(--accent-bright)] focus-visible:outline-none
+                  text-[var(--text-primary)] underline underline-offset-2 hover:decoration-2 focus-visible:outline-none
                   focus-visible:ring-2 focus-visible:ring-[var(--accent-default)] disabled:opacity-50"
               >
                 Mark all read
@@ -179,9 +173,9 @@ export function NotificationBell() {
                           />
                         )}
                         <span className="text-sm font-medium text-[var(--text-primary)]">
+                          {!n.read_at && <span className="sr-only">Unread: </span>}
                           {n.title}
                         </span>
-                        {!n.read_at && <span className="sr-only">(unread)</span>}
                       </span>
                       <span className="line-clamp-2 text-xs text-[var(--text-secondary)]">
                         {n.body}
@@ -204,7 +198,7 @@ export function NotificationBell() {
                 navigate("/notifications");
               }}
               className="rounded-[var(--radius-sm)] px-1.5 py-1 text-xs font-medium
-                text-[var(--accent-default)] hover:text-[var(--accent-bright)] focus-visible:outline-none
+                text-[var(--text-primary)] underline underline-offset-2 hover:decoration-2 focus-visible:outline-none
                 focus-visible:ring-2 focus-visible:ring-[var(--accent-default)]"
             >
               View all notifications

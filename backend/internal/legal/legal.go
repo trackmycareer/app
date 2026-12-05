@@ -7,4 +7,4 @@ package legal
 // re-prompts every user for fresh consent on their next visit. Keep it in sync
 // with LEGAL_LAST_UPDATED in app/frontend/src/lib/constants.ts whenever the
 // policies change.
-const Version = "2026-06-27"
+const Version = "2026-12-04"

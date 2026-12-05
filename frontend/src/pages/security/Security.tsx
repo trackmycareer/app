@@ -114,7 +114,7 @@ export default function Security() {
         <div className="mx-auto max-w-2xl p-4 lg:p-6">
           <div
             className="rounded-[var(--radius-lg)] border border-[var(--color-error)]/30
-              bg-[var(--color-error)]/5 p-4 text-center text-sm text-[var(--color-error)]"
+              bg-[var(--color-error)]/5 p-4 text-center text-sm text-[var(--color-error-text)]"
             role="alert"
           >
             Failed to load security settings. Please try again later.
@@ -167,7 +167,7 @@ export default function Security() {
                 <span
                   key={method}
                   className="inline-flex items-center gap-1 rounded-full bg-[var(--color-success)]/10
-                    px-2.5 py-0.5 text-xs font-medium text-[var(--color-success)]"
+                    px-2.5 py-0.5 text-xs font-medium text-[var(--color-success-text)]"
                 >
                   <CheckCircleIcon width={12} height={12} />
                   {method === "totp"
@@ -279,7 +279,7 @@ export default function Security() {
                       className={[
                         "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium",
                         remaining < 3
-                          ? "bg-[var(--color-warning)]/10 text-[var(--color-warning)]"
+                          ? "bg-[var(--color-warning)]/10 text-[var(--color-warning-text)]"
                           : "bg-[var(--bg-elevated)] text-[var(--text-secondary)]",
                       ].join(" ")}
                     >
@@ -311,7 +311,7 @@ export default function Security() {
             className="rounded-[var(--radius-xl)] border border-red-300 bg-[var(--bg-surface)] p-5"
             aria-label="Disable multi-factor authentication"
           >
-            <h2 className="mb-2 text-base font-semibold text-[var(--color-error)]">Disable MFA</h2>
+            <h2 className="mb-2 text-base font-semibold text-[var(--color-error-text)]">Disable MFA</h2>
             <p className="mb-4 text-sm text-[var(--text-secondary)]">
               This will remove all authenticator apps, passkeys, and backup codes from your account.
               You will only need your password to sign in.

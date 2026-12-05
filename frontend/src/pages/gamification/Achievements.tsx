@@ -121,6 +121,12 @@ export default function Achievements() {
             </div>
           </section>
         )}
+        {progress && (
+          <p className="-mt-3 text-xs text-[var(--text-tertiary)]">
+            Your streak counts the days you log a win, using your own time zone. One missed day a
+            week does not break it.
+          </p>
+        )}
 
         {/* Activity heatmap */}
         {heatmap && !heatmapLoading && (

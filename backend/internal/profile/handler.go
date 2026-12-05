@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -17,6 +18,7 @@ import (
 	"github.com/trackmycareer/app/internal/user"
 	"github.com/trackmycareer/app/internal/win"
 	"github.com/trackmycareer/app/pkg/response"
+	"github.com/trackmycareer/app/pkg/types"
 )
 
 var usernameRegex = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]{1,48}[a-zA-Z0-9]$`)
@@ -109,7 +111,7 @@ type publicProfileResponse struct {
 	Level          int                                 `json:"level"`
 	LevelTitle     string                              `json:"level_title"`
 	Badges         []gamification.Badge                `json:"badges"`
-	Jobs           []job.Job                           `json:"jobs,omitempty"`
+	Jobs           []publicJob                         `json:"jobs,omitempty"`
 	Certifications []certification.Certification       `json:"certifications,omitempty"`
 	Skills         []skill.Skill                       `json:"skills,omitempty"`
 	Wins           []win.Win                           `json:"wins,omitempty"`
@@ -409,10 +411,7 @@ func (h *Handler) buildPublicProfile(c *gin.Context, u user.User) (*publicProfil
 			response.InternalError(c, jobErr)
 			return nil, jobErr
 		}
-		if jobs == nil {
-			jobs = []job.Job{}
-		}
-		resp.Jobs = jobs
+		resp.Jobs = toPublicJobs(jobs)
 	}
 
 	if vis.Certifications {
@@ -465,4 +464,39 @@ func (h *Handler) buildPublicProfile(c *gin.Context, u user.User) (*publicProfil
 	}
 
 	return resp, nil
+}
+
+// publicJob is the job shape on a public profile. It is an explicit list so
+// that fields added to job.Job (such as the private review cycle) never
+// appear publicly by accident. Notes are private working notes, so they are
+// left out too.
+type publicJob struct {
+	ID               uuid.UUID   `json:"id"`
+	Company          string      `json:"company"`
+	Title            string      `json:"title"`
+	StartDate        types.Date  `json:"start_date"`
+	EndDate          *types.Date `json:"end_date"`
+	EmploymentType   string      `json:"employment_type"`
+	TransitionType   *string     `json:"transition_type,omitempty"`
+	Location         *string     `json:"location,omitempty"`
+	WorkMode         string      `json:"work_mode"`
+	Responsibilities *string     `json:"responsibilities,omitempty"`
+	SortOrder        int         `json:"sort_order"`
+	CreatedAt        time.Time   `json:"created_at"`
+	UpdatedAt        time.Time   `json:"updated_at"`
+}
+
+func toPublicJobs(jobs []job.Job) []publicJob {
+	out := make([]publicJob, 0, len(jobs))
+	for _, j := range jobs {
+		out = append(out, publicJob{
+			ID: j.ID, Company: j.Company, Title: j.Title,
+			StartDate: j.StartDate, EndDate: j.EndDate,
+			EmploymentType: j.EmploymentType, TransitionType: j.TransitionType,
+			Location: j.Location, WorkMode: j.WorkMode,
+			Responsibilities: j.Responsibilities,
+			SortOrder:        j.SortOrder, CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt,
+		})
+	}
+	return out
 }

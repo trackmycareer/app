@@ -7,17 +7,45 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/trackmycareer/app/pkg/types"
 )
+
+// repo is the persistence surface the service and handler depend on. Every
+// method that takes a userID scopes its query by it.
+type repo interface {
+	GetOrCreatePoints(ctx context.Context, userID uuid.UUID) (*UserPoints, error)
+	AddPoints(ctx context.Context, userID uuid.UUID, points int) (*UserPoints, error)
+
+	GetOrCreateStreak(ctx context.Context, userID uuid.UUID) (*UserStreak, error)
+	WithStreakLock(ctx context.Context, userID uuid.UUID, fn func(st *UserStreak) (bool, error)) error
+	UserTimezone(ctx context.Context, userID uuid.UUID) (*string, error)
+	WinCreatedTimes(ctx context.Context, userID uuid.UUID) ([]time.Time, error)
+	ListLegacyStreakUserIDs(ctx context.Context, rulesVersion int, after uuid.UUID, limit int) ([]uuid.UUID, error)
+
+	LogActivity(ctx context.Context, userID uuid.UUID, action string, entityID *uuid.UUID) error
+	HasRecentActivity(ctx context.Context, userID uuid.UUID, action string, entityID *uuid.UUID, since time.Time) (bool, error)
+	GetHeatmap(ctx context.Context, userID uuid.UUID, days int) ([]HeatmapEntry, error)
+
+	ListBadges(ctx context.Context) ([]Badge, error)
+	ListBadgesWithEarnedStatus(ctx context.Context, userID uuid.UUID) ([]Badge, error)
+	AwardBadge(ctx context.Context, userID, badgeID uuid.UUID) error
+	CountUserBadges(ctx context.Context, userID uuid.UUID) (int, error)
+	GetEntityCount(ctx context.Context, userID uuid.UUID, entity string) (int, error)
+	ListAllUserIDs(ctx context.Context) ([]uuid.UUID, error)
+	GetBadgeByID(ctx context.Context, badgeID uuid.UUID) (Badge, error)
+	CreateBadge(ctx context.Context, b *Badge) error
+	UpdateBadge(ctx context.Context, b *Badge) error
+	DeleteBadge(ctx context.Context, badgeID uuid.UUID) error
+}
 
 // Service orchestrates gamification logic: points, streaks, badges, and activity logging.
 type Service struct {
-	repo *Repository
+	repo repo
+	now  func() time.Time
 }
 
 // NewService creates a new gamification service.
-func NewService(repo *Repository) *Service {
-	return &Service{repo: repo}
+func NewService(r repo) *Service {
+	return &Service{repo: r, now: time.Now}
 }
 
 // RecordActivity logs an action, awards points, updates the streak, and checks badge conditions.
@@ -34,7 +62,7 @@ func (s *Service) RecordActivity(ctx context.Context, userID uuid.UUID, action s
 	//    (user, action, entity) triple to prevent point farming.
 	points := ActionPoints[action]
 	if points > 0 {
-		cooldownWindow := time.Now().UTC().Add(-24 * time.Hour)
+		cooldownWindow := s.now().UTC().Add(-24 * time.Hour)
 		recentlyAwarded, err := s.repo.HasRecentActivity(ctx, userID, action, entityID, cooldownWindow)
 		if err != nil {
 			return nil, fmt.Errorf("checking recent activity: %w", err)
@@ -64,9 +92,11 @@ func (s *Service) RecordActivity(ctx context.Context, userID uuid.UUID, action s
 		}
 	}
 
-	// 3. Update the streak.
-	if err := s.updateStreak(ctx, userID); err != nil {
-		return nil, fmt.Errorf("updating streak: %w", err)
+	// 3. Update the streak. Only actions in streakActions count.
+	if streakActions[action] {
+		if err := s.updateStreak(ctx, userID, s.now()); err != nil {
+			return nil, fmt.Errorf("updating streak: %w", err)
+		}
 	}
 
 	// 4. Check badge conditions.
@@ -126,9 +156,9 @@ func (s *Service) GetProgress(ctx context.Context, userID uuid.UUID) (*Progress,
 		return nil, fmt.Errorf("fetching points: %w", err)
 	}
 
-	streak, err := s.repo.GetOrCreateStreak(ctx, userID)
+	streak, err := s.GetStreak(ctx, userID)
 	if err != nil {
-		return nil, fmt.Errorf("fetching streak: %w", err)
+		return nil, err
 	}
 
 	badgeCount, err := s.repo.CountUserBadges(ctx, userID)
@@ -151,9 +181,29 @@ func (s *Service) GetProgress(ctx context.Context, userID uuid.UUID) (*Progress,
 	}, nil
 }
 
-// GetStreak returns the user's current streak details.
+// GetStreak returns the user's streak as it stands today in their zone. The
+// current streak is the effective value, so it reads 0 once a missed day can
+// no longer be frozen even if no win has been logged since. Apart from the
+// one-off recompute of a legacy row, it never writes.
 func (s *Service) GetStreak(ctx context.Context, userID uuid.UUID) (*UserStreak, error) {
-	return s.repo.GetOrCreateStreak(ctx, userID)
+	loc, err := s.userLocation(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	streak, err := s.repo.GetOrCreateStreak(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("fetching streak: %w", err)
+	}
+	if streak, err = s.ensureCurrentRules(ctx, streak, loc); err != nil {
+		return nil, err
+	}
+
+	today := localDay(s.now(), loc)
+	state := stateOf(streak)
+	streak.CurrentStreak = effectiveStreak(state, today)
+	streak.FreezeAvailableThisWeek = freezeAvailable(state, today)
+	return streak, nil
 }
 
 // ListBadgesForUser returns all badge definitions with per-user earned status.
@@ -169,33 +219,86 @@ func (s *Service) GetHeatmap(ctx context.Context, userID uuid.UUID, days int) ([
 	return s.repo.GetHeatmap(ctx, userID, days)
 }
 
-// updateStreak recalculates the user's streak based on today's date and the last active date.
-func (s *Service) updateStreak(ctx context.Context, userID uuid.UUID) error {
-	streak, err := s.repo.GetOrCreateStreak(ctx, userID)
+// updateStreak applies a qualifying activity at the given instant to the
+// user's streak, using the local calendar day in the user's zone.
+func (s *Service) updateStreak(ctx context.Context, userID uuid.UUID, at time.Time) error {
+	loc, err := s.userLocation(ctx, userID)
 	if err != nil {
 		return err
 	}
 
-	now := time.Now().UTC()
-	today := types.NewDate(now.Truncate(24 * time.Hour))
-
-	if streak.LastActiveOn != nil && streak.LastActiveOn.Time.Equal(today.Time) {
-		return nil
+	streak, err := s.repo.GetOrCreateStreak(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("fetching streak: %w", err)
+	}
+	if _, err := s.ensureCurrentRules(ctx, streak, loc); err != nil {
+		return err
 	}
 
-	yesterday := types.NewDate(now.AddDate(0, 0, -1).Truncate(24 * time.Hour))
+	day := localDay(at, loc)
+	return s.repo.WithStreakLock(ctx, userID, func(st *UserStreak) (bool, error) {
+		before := stateOf(st)
+		after := advanceStreak(before, day)
+		if after == before {
+			return false, nil
+		}
+		after.applyTo(st)
+		return true, nil
+	})
+}
 
-	if streak.LastActiveOn != nil && streak.LastActiveOn.Time.Equal(yesterday.Time) {
-		streak.CurrentStreak++
-	} else {
-		streak.CurrentStreak = 1
+// ensureCurrentRules converts a streak row written under the old rules (UTC
+// days, any activity, no freeze) by replaying the user's wins through
+// advanceStreak in their current zone. The longest streak keeps the higher of
+// the stored and replayed values, so nobody loses a record, and badges are
+// never touched. Rows already on the current rules are returned unchanged.
+func (s *Service) ensureCurrentRules(ctx context.Context, streak *UserStreak, loc *time.Location) (*UserStreak, error) {
+	if streak.RulesVersion >= streakRulesVersion {
+		return streak, nil
 	}
 
-	if streak.CurrentStreak > streak.LongestStreak {
-		streak.LongestStreak = streak.CurrentStreak
+	// Read the wins before taking the row lock so the transaction holds a
+	// single pooled connection.
+	times, err := s.repo.WinCreatedTimes(ctx, streak.UserID)
+	if err != nil {
+		return nil, fmt.Errorf("fetching wins for streak recompute: %w", err)
 	}
 
-	streak.LastActiveOn = &today
+	var result UserStreak
+	err = s.repo.WithStreakLock(ctx, streak.UserID, func(st *UserStreak) (bool, error) {
+		if st.RulesVersion >= streakRulesVersion {
+			// Another request converted the row first.
+			result = *st
+			return false, nil
+		}
+		recomputeStreak(st, times, loc)
+		result = *st
+		return true, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("recomputing streak: %w", err)
+	}
+	return &result, nil
+}
 
-	return s.repo.UpdateStreak(ctx, streak)
+// recomputeStreak replaces the streak fields of st with a replay of the given
+// win times, keeping the higher longest streak, and marks the row current.
+func recomputeStreak(st *UserStreak, winTimes []time.Time, loc *time.Location) {
+	var replay streakState
+	for _, t := range winTimes {
+		replay = advanceStreak(replay, localDay(t, loc))
+	}
+	replay.Longest = max(replay.Longest, st.LongestStreak)
+	replay.applyTo(st)
+	st.RulesVersion = streakRulesVersion
+}
+
+// userLocation loads the user's stored zone, falling back to UTC when none is
+// stored or the name cannot be loaded.
+func (s *Service) userLocation(ctx context.Context, userID uuid.UUID) (*time.Location, error) {
+	tz, err := s.repo.UserTimezone(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("fetching user timezone: %w", err)
+	}
+	return resolveLocation(tz), nil
 }

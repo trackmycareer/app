@@ -112,12 +112,20 @@ type RecentSkill struct {
 
 // Service provides admin-level operations.
 type Service struct {
-	pool *pgxpool.Pool
+	pool    *pgxpool.Pool
+	streaks streakReader
+}
+
+// streakReader is the gamification read path. It applies the streak rules
+// for the user's zone, so a streak that lapsed without a new win reads 0
+// rather than the stored figure.
+type streakReader interface {
+	GetStreak(ctx context.Context, userID uuid.UUID) (*gamification.UserStreak, error)
 }
 
 // NewService creates a new admin service.
-func NewService(pool *pgxpool.Pool) *Service {
-	return &Service{pool: pool}
+func NewService(pool *pgxpool.Pool, streaks streakReader) *Service {
+	return &Service{pool: pool, streaks: streaks}
 }
 
 // GetStats returns aggregate counts for the entire instance.
@@ -149,7 +157,8 @@ func (s *Service) GetStats(ctx context.Context) (Stats, error) {
 // GetUserDetail aggregates a single user's activity counts, gamification figures,
 // linked accounts and recent items. All queries are read-only: unlike the
 // gamification repository's GetOrCreate helpers, viewing a user here never
-// creates rows for them.
+// creates rows for them. The streak goes through the gamification service only
+// when a streak row already exists, which keeps that promise.
 func (s *Service) GetUserDetail(ctx context.Context, u user.User) (UserDetail, error) {
 	detail := UserDetail{
 		User:           u,
@@ -200,13 +209,17 @@ func (s *Service) scanSummary(ctx context.Context, userID uuid.UUID, detail *Use
 			COALESCE(p.total_points, 0),
 			COALESCE(st.current_streak, 0),
 			COALESCE(st.longest_streak, 0),
-			st.last_active_on
+			st.last_active_on,
+			st.user_id IS NOT NULL
 		FROM (SELECT 1) AS d
 		LEFT JOIN user_points p ON p.user_id = $1
 		LEFT JOIN user_streaks st ON st.user_id = $1
 	`, userID)
 
-	var lastActive *types.Date
+	var (
+		lastActive *types.Date
+		hasStreak  bool
+	)
 	if err := row.Scan(
 		&detail.Counts.Wins,
 		&detail.Counts.Jobs,
@@ -219,6 +232,7 @@ func (s *Service) scanSummary(ctx context.Context, userID uuid.UUID, detail *Use
 		&detail.Gamification.CurrentStreak,
 		&detail.Gamification.LongestStreak,
 		&lastActive,
+		&hasStreak,
 	); err != nil {
 		return fmt.Errorf("querying user detail summary: %w", err)
 	}
@@ -228,6 +242,23 @@ func (s *Service) scanSummary(ctx context.Context, userID uuid.UUID, detail *Use
 	detail.Gamification.LevelTitle = title
 	detail.Gamification.LastActiveOn = lastActive
 
+	return s.applyEffectiveStreak(ctx, userID, hasStreak, &detail.Gamification)
+}
+
+// applyEffectiveStreak replaces the stored streak columns with the value the
+// user themselves sees. A user with no streak row has no streak, and calling
+// the service for them would create one, so they are left at zero.
+func (s *Service) applyEffectiveStreak(ctx context.Context, userID uuid.UUID, hasStreak bool, g *GamificationSummary) error {
+	if !hasStreak || s.streaks == nil {
+		return nil
+	}
+	st, err := s.streaks.GetStreak(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("reading effective streak: %w", err)
+	}
+	g.CurrentStreak = st.CurrentStreak
+	g.LongestStreak = st.LongestStreak
+	g.LastActiveOn = st.LastActiveOn
 	return nil
 }
 

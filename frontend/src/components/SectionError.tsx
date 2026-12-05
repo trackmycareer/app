@@ -6,7 +6,7 @@ export function SectionError({ message, live = true }: { message: string; live?:
   return (
     <div
       className="rounded-[var(--radius-lg)] border border-[var(--color-error)]/30
-        bg-[var(--color-error)]/5 p-3 text-center text-sm text-[var(--color-error)]"
+        bg-[var(--color-error)]/5 p-3 text-center text-sm text-[var(--color-error-text)]"
       role={live ? "alert" : undefined}
     >
       {message}

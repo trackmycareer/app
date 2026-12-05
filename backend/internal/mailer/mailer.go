@@ -2,15 +2,32 @@ package mailer
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/tls"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"mime"
 	"mime/quotedprintable"
 	"net"
 	"net/mail"
 	"net/smtp"
 	"strings"
+	"time"
 )
+
+const (
+	smtpDialTimeout = 15 * time.Second
+	// smtpDeadline bounds the whole SMTP conversation so a stalled server
+	// cannot hold a scheduler run for ever.
+	smtpDeadline = 60 * time.Second
+)
+
+// header is an extra message header. Values pass through sanitiseHeader.
+type header struct {
+	Name  string
+	Value string
+}
 
 // sanitiseHeader removes CR and LF so that user-derived values (for example a
 // certification name in the subject) cannot inject additional SMTP headers
@@ -26,6 +43,9 @@ type Mailer interface {
 	SendPasswordResetEmail(to, name, token string) error
 	SendOAuthResetNotification(to, name, provider string) error
 	SendCertificationReminder(to, name string, data CertReminderData) error
+	SendWeeklyPrompt(to, name string, data WeeklyPromptData) error
+	SendWeeklyPromptPaused(to, name string, data WeeklyPromptPausedData) error
+	SendReviewReminder(to, name string, data ReviewReminderData) error
 }
 
 // SMTPMailer sends emails via an SMTP server with STARTTLS.
@@ -168,17 +188,35 @@ func (m *SMTPMailer) SendCertificationReminder(to, name string, data CertReminde
 	return m.send(to, certReminderSubject(data), htmlBody, textBody)
 }
 
-// send builds a multipart/alternative MIME message and delivers it via SMTP with STARTTLS.
+// send builds a multipart/alternative MIME message and delivers it via SMTP
+// with STARTTLS. Existing callers use it unchanged; sendMessage adds headers.
 func (m *SMTPMailer) send(to, subject, htmlBody, textBody string) error {
-	addr := net.JoinHostPort(m.host, m.port)
+	return m.sendMessage(to, subject, htmlBody, textBody, nil)
+}
 
-	// Build MIME multipart/alternative message.
+// sendMessage delivers a message with optional extra headers (for example
+// List-Unsubscribe). The subject is user influenced (company names,
+// certificate names), so it is stripped of CR and LF and then RFC 2047
+// Q-encoded; extra header values are stripped of CR and LF too.
+func (m *SMTPMailer) sendMessage(to, subject, htmlBody, textBody string, extra []header) error {
+	msg := buildMessage(m.from, to, subject, htmlBody, textBody, extra, time.Now())
+	return m.deliver(to, msg)
+}
+
+// buildMessage renders the full MIME message. It is separate from delivery so
+// tests can inspect the headers.
+func buildMessage(from, to, subject, htmlBody, textBody string, extra []header, now time.Time) []byte {
 	boundary := "----=_Part_trackmy_career_boundary"
 
 	var msg bytes.Buffer
-	fmt.Fprintf(&msg, "From: %s\r\n", sanitiseHeader(m.from))
+	fmt.Fprintf(&msg, "From: %s\r\n", sanitiseHeader(from))
 	fmt.Fprintf(&msg, "To: %s\r\n", sanitiseHeader(to))
-	fmt.Fprintf(&msg, "Subject: %s\r\n", sanitiseHeader(subject))
+	fmt.Fprintf(&msg, "Subject: %s\r\n", mime.QEncoding.Encode("utf-8", sanitiseHeader(subject)))
+	fmt.Fprintf(&msg, "Date: %s\r\n", now.Format(time.RFC1123Z))
+	fmt.Fprintf(&msg, "Message-ID: %s\r\n", newMessageID(from))
+	for _, h := range extra {
+		fmt.Fprintf(&msg, "%s: %s\r\n", sanitiseHeader(h.Name), sanitiseHeader(h.Value))
+	}
 	msg.WriteString("MIME-Version: 1.0\r\n")
 	fmt.Fprintf(&msg, "Content-Type: multipart/alternative; boundary=\"%s\"\r\n", boundary)
 	msg.WriteString("\r\n")
@@ -189,8 +227,8 @@ func (m *SMTPMailer) send(to, subject, htmlBody, textBody string) error {
 	msg.WriteString("Content-Transfer-Encoding: quoted-printable\r\n")
 	msg.WriteString("\r\n")
 	textQP := quotedprintable.NewWriter(&msg)
-	textQP.Write([]byte(textBody))
-	textQP.Close()
+	_, _ = textQP.Write([]byte(textBody))
+	_ = textQP.Close()
 	msg.WriteString("\r\n")
 
 	// HTML part.
@@ -199,17 +237,42 @@ func (m *SMTPMailer) send(to, subject, htmlBody, textBody string) error {
 	msg.WriteString("Content-Transfer-Encoding: quoted-printable\r\n")
 	msg.WriteString("\r\n")
 	htmlQP := quotedprintable.NewWriter(&msg)
-	htmlQP.Write([]byte(htmlBody))
-	htmlQP.Close()
+	_, _ = htmlQP.Write([]byte(htmlBody))
+	_ = htmlQP.Close()
 	msg.WriteString("\r\n")
 
 	// Closing boundary.
 	fmt.Fprintf(&msg, "--%s--\r\n", boundary)
+	return msg.Bytes()
+}
+
+// newMessageID returns a unique Message-ID on the sender's domain.
+func newMessageID(from string) string {
+	domain := "trackmy.career"
+	if addr, err := mail.ParseAddress(from); err == nil {
+		if at := strings.LastIndexByte(addr.Address, '@'); at >= 0 && at < len(addr.Address)-1 {
+			domain = addr.Address[at+1:]
+		}
+	}
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return fmt.Sprintf("<%d@%s>", time.Now().UnixNano(), sanitiseHeader(domain))
+	}
+	return fmt.Sprintf("<%s@%s>", hex.EncodeToString(buf), sanitiseHeader(domain))
+}
+
+// deliver sends a rendered message over SMTP with STARTTLS.
+func (m *SMTPMailer) deliver(to string, msg []byte) error {
+	addr := net.JoinHostPort(m.host, m.port)
 
 	// Connect to SMTP server.
-	conn, err := net.Dial("tcp", addr)
+	conn, err := net.DialTimeout("tcp", addr, smtpDialTimeout)
 	if err != nil {
 		return fmt.Errorf("connecting to SMTP server: %w", err)
+	}
+	if err := conn.SetDeadline(time.Now().Add(smtpDeadline)); err != nil {
+		_ = conn.Close()
+		return fmt.Errorf("setting SMTP deadline: %w", err)
 	}
 
 	client, err := smtp.NewClient(conn, m.host)
@@ -252,7 +315,7 @@ func (m *SMTPMailer) send(to, subject, htmlBody, textBody string) error {
 	if err != nil {
 		return fmt.Errorf("SMTP DATA: %w", err)
 	}
-	if _, err := w.Write(msg.Bytes()); err != nil {
+	if _, err := w.Write(msg); err != nil {
 		return fmt.Errorf("writing email body: %w", err)
 	}
 	if err := w.Close(); err != nil {

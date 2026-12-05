@@ -179,7 +179,7 @@ export default function CompensationList() {
         {isError && (
           <div
             className="rounded-[var(--radius-lg)] border border-[var(--color-error)]/30
-              bg-[var(--color-error)]/5 p-4 text-center text-sm text-[var(--color-error)]"
+              bg-[var(--color-error)]/5 p-4 text-center text-sm text-[var(--color-error-text)]"
             role="alert"
           >
             Failed to load compensation. Please try again later.

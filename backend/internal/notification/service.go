@@ -94,12 +94,16 @@ func (s *Service) RunDailyReminders(ctx context.Context) {
 		forDate := d.ExpiryDate
 		title, body := composeReminder(d)
 
+		link := "/certifications/" + certID.String() + "/edit"
+		dedupKey := certDedupKey(certID, d.ApplicableType, forDate)
 		n := &Notification{
 			UserID:                 d.UserID,
 			Type:                   d.ApplicableType,
 			Title:                  title,
 			Body:                   body,
 			RelatedCertificationID: &certID,
+			Link:                   &link,
+			DedupKey:               &dedupKey,
 			ReminderForDate:        &forDate,
 		}
 
@@ -152,6 +156,12 @@ func (s *Service) RunDailyReminders(ctx context.Context) {
 	}
 
 	slog.Info("reminder engine run complete", "created", created, "emailed", emailed, "failed", failed)
+}
+
+// certDedupKey is the idempotency anchor for a certificate reminder. Migration
+// 024 backfilled existing rows with the same format, so keep the two in step.
+func certDedupKey(certID uuid.UUID, typ string, expiry types.Date) string {
+	return "cert:" + certID.String() + ":" + typ + ":" + expiry.String()
 }
 
 // applicableType returns the single most-urgent enabled reminder band for a

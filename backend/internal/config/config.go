@@ -30,6 +30,11 @@ type Config struct {
 	OAuthRedirectBase string `env:"OAUTH_REDIRECT_BASE" envDefault:"http://localhost:8080"`
 	FrontendURL       string `env:"FRONTEND_URL"        envDefault:"http://localhost:5173"`
 
+	// Public origin of this API, used for links that must reach the API rather
+	// than the SPA (the RFC 8058 one-click unsubscribe POST). Falls back to
+	// OAUTH_REDIRECT_BASE, which is already the API origin.
+	APIPublicURL string `env:"API_PUBLIC_URL"`
+
 	// Admin seed
 	AdminEmail    string `env:"ADMIN_EMAIL"`
 	AdminPassword string `env:"ADMIN_PASSWORD"`
@@ -110,6 +115,21 @@ func (c Config) CompensationKeyBytes() ([]byte, error) {
 
 func (c Config) PolarEnabled() bool {
 	return c.PolarAccessToken != ""
+}
+
+// APIBaseURL is the public origin of the API with no trailing slash.
+func (c Config) APIBaseURL() string {
+	base := c.APIPublicURL
+	if base == "" {
+		base = c.OAuthRedirectBase
+	}
+	return strings.TrimRight(base, "/")
+}
+
+// EmailEnabled reports whether an SMTP server is configured. Without one the
+// mailer only logs, so nothing actually reaches users.
+func (c Config) EmailEnabled() bool {
+	return c.SMTPHost != ""
 }
 
 func (c Config) CloudflareEnabled() bool {

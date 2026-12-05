@@ -5,6 +5,7 @@ import { apiClient } from "@/lib/api";
 import { SpinnerIcon, AlertTriangleIcon, BriefcaseIcon } from "@/components/icons";
 import { Button } from "@/components/Button";
 import { MFAChallenge } from "@/components/MFAChallenge";
+import { consumeNext } from "@/lib/safeNext";
 
 export default function Callback() {
   const navigate = useNavigate();
@@ -15,6 +16,9 @@ export default function Callback() {
   const [mfaSession, setMfaSession] = useState<string | null>(null);
   const [mfaMethods, setMfaMethods] = useState<string[]>([]);
   const called = useRef(false);
+  // Read once: the stored destination is single use, so a refresh of this page
+  // or a later sign in does not reuse it.
+  const [nextPath] = useState(() => consumeNext() ?? "/wins");
 
   useEffect(() => {
     if (called.current) return;
@@ -49,14 +53,14 @@ export default function Callback() {
         useAuthStore.getState().setAccessToken(accessToken);
         return apiClient.user.getCurrent().then((userRes) => {
           login(userRes.data.data, accessToken);
-          navigate("/wins", { replace: true });
+          navigate(nextPath, { replace: true });
         });
       })
       .catch(() => {
         useAuthStore.getState().logout();
         setError("Failed to complete sign in. Please try again.");
       });
-  }, [searchParams, provider, login, navigate]);
+  }, [searchParams, provider, login, navigate, nextPath]);
 
   const handleMFASuccess = useCallback(
     async (accessToken: string) => {
@@ -64,14 +68,14 @@ export default function Callback() {
       try {
         const userRes = await apiClient.user.getCurrent();
         login(userRes.data.data, accessToken);
-        navigate("/wins", { replace: true });
+        navigate(nextPath, { replace: true });
       } catch {
         setError("Failed to complete sign in. Please try again.");
         setMfaSession(null);
         setMfaMethods([]);
       }
     },
-    [login, navigate],
+    [login, navigate, nextPath],
   );
 
   const handleMFACancel = useCallback(() => {

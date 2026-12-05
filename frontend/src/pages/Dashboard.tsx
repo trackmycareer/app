@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Topbar } from "@/components/Topbar";
 import { Button } from "@/components/Button";
@@ -6,6 +6,8 @@ import { CategoryBadge } from "@/components/CategoryBadge";
 import { ActivityHeatmap } from "@/components/ActivityHeatmap";
 import { SectionLoader } from "@/components/SectionLoader";
 import { SectionError } from "@/components/SectionError";
+import { LiveRegion } from "@/components/LiveRegion";
+import { WeeklyPromptDashboardCard } from "@/components/WeeklyPromptDashboardCard";
 import { TrophyIcon, AwardIcon, AlertTriangleIcon } from "@/components/icons";
 import { useAuthStore } from "@/stores/auth";
 import { useWinsQuery } from "@/hooks/queries/useWinsQuery";
@@ -16,6 +18,7 @@ import {
   useGamificationProgress,
   useGamificationHeatmap,
 } from "@/hooks/queries/useGamificationQuery";
+import { useWeeklyPromptQuery } from "@/hooks/queries/useWeeklyPromptQuery";
 import type { Job, Certification, Skill, Win } from "@/types";
 
 const CATEGORY_MARKER_COLOURS: Record<string, string> = {
@@ -74,6 +77,9 @@ export default function Dashboard() {
 
   const { data: gamificationProgress } = useGamificationProgress();
   const { data: heatmapData } = useGamificationHeatmap(365);
+  const { data: weeklyPrompt, isError: weeklyPromptFailed } = useWeeklyPromptQuery();
+  const overviewHeadingRef = useRef<HTMLHeadingElement>(null);
+  const [announcement, setAnnouncement] = useState("");
 
   const wins: Win[] = useMemo(() => {
     if (!winsData) return [];
@@ -139,19 +145,51 @@ export default function Dashboard() {
   );
 
   const greeting = getGreeting();
+  // Streaks count days with a win logged, in the user's own time zone, and one
+  // missed day per week is forgiven. While the weekly prompt is on, its card
+  // carries the habit message, so the daily sentence is left out.
+  const streak = gamificationProgress?.current_streak ?? 0;
   const streakText =
-    gamificationProgress && gamificationProgress.current_streak > 0
-      ? `You're on a ${gamificationProgress.current_streak}-day streak. Keep it going.`
-      : "Start logging wins to build your streak.";
+    streak > 0
+      ? `You have logged a win on ${streak} day${streak === 1 ? "" : "s"} in a row. One missed day a week does not break it.`
+      : "Log a win to start a streak. One missed day a week does not break it.";
+  // Wait for the setting before deciding, so the sentence does not flash in and out.
+  const showStreakText = weeklyPromptFailed || (!!weeklyPrompt && !weeklyPrompt.enabled);
+  // The card is only shown while the prompt is active, never while paused.
+  const showWeeklyCard = weeklyPrompt?.status === "active";
+
+  const onWeeklyCardDismissed = (message: string) => {
+    overviewHeadingRef.current?.focus();
+    setAnnouncement(message);
+  };
 
   return (
     <>
       <Topbar title={firstName ? `${greeting}, ${firstName}` : greeting} />
 
       <div className="mx-auto max-w-5xl space-y-6 p-4 lg:p-6">
+        <LiveRegion message={announcement} />
+
+        {showWeeklyCard && weeklyPrompt && (
+          <WeeklyPromptDashboardCard
+            weekday={weeklyPrompt.weekday}
+            onDismissed={onWeeklyCardDismissed}
+          />
+        )}
+
         {/* Hero stats bar */}
-        <section aria-label="Career overview" className="animate-fade-in-up">
-          <p className="mb-4 text-sm text-[var(--text-tertiary)]">{streakText}</p>
+        <section aria-labelledby="career-overview-heading" className="animate-fade-in-up">
+          <h2
+            id="career-overview-heading"
+            ref={overviewHeadingRef}
+            tabIndex={-1}
+            className="mb-2 text-base font-semibold text-[var(--text-primary)] focus:outline-none"
+          >
+            Career overview
+          </h2>
+          {showStreakText && (
+            <p className="mb-4 text-sm text-[var(--text-tertiary)]">{streakText}</p>
+          )}
           <div
             className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-xl)] border
               border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:flex"
@@ -198,7 +236,7 @@ export default function Dashboard() {
                 Active certs
               </span>
               {expiringCount > 0 && (
-                <span className="mt-0.5 text-xs font-medium text-[var(--color-warning)]">
+                <span className="mt-0.5 text-xs font-medium text-[var(--color-warning-text)]">
                   {expiringCount} expiring
                 </span>
               )}
@@ -456,8 +494,8 @@ export default function Dashboard() {
                           className={[
                             "rounded-[var(--radius-sm)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider",
                             isUrgent
-                              ? "bg-[var(--color-warning)]/12 text-[var(--color-warning)]"
-                              : "bg-[var(--color-success)]/12 text-[var(--color-success)]",
+                              ? "bg-[var(--color-warning)]/12 text-[var(--color-warning-text)]"
+                              : "bg-[var(--color-success)]/12 text-[var(--color-success-text)]",
                           ].join(" ")}
                         >
                           {remaining}d left

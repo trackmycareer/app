@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import type { WinPayload } from "@/types";
 import { packetKeys } from "./usePacketsQuery";
+import { weeklyPromptKeys } from "./useWeeklyPromptQuery";
 
 export interface WinListParams {
   search?: string;
@@ -52,6 +53,8 @@ export function useCreateWinMutation() {
       apiClient.wins.create(data).then((res) => res.data.data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: winKeys.lists() });
+      // Logging a win hides this week's prompt card and can end the offer.
+      queryClient.invalidateQueries({ queryKey: weeklyPromptKeys.all });
       toast.success("Win recorded successfully");
     },
   });
@@ -68,6 +71,7 @@ export function useUpdateWinMutation() {
       queryClient.invalidateQueries({
         queryKey: winKeys.detail(variables.id),
       });
+      queryClient.invalidateQueries({ queryKey: weeklyPromptKeys.all });
       toast.success("Win updated successfully");
     },
   });
@@ -80,6 +84,7 @@ export function useDeleteWinMutation() {
     mutationFn: (id: string) => apiClient.wins.delete(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: winKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: weeklyPromptKeys.all });
       toast.success("Win deleted");
     },
   });

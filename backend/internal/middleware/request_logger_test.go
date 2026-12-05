@@ -77,3 +77,48 @@ func TestRequestLoggerKeepsOtherPaths(t *testing.T) {
 		t.Fatalf("expected raw path for non shared routes, got %s", buf.String())
 	}
 }
+
+// Email action tokens get the same treatment as share tokens, including the
+// one-click unsubscribe POST that mail providers send.
+func TestRequestLoggerRedactsEmailActionTokens(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const token = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE"
+
+	tests := []struct {
+		name     string
+		method   string
+		path     string
+		wantPath string
+	}{
+		{"status", http.MethodGet, "/api/v1/email-actions/" + token, "/api/v1/email-actions/:token"},
+		{"action", http.MethodPost, "/api/v1/email-actions/" + token, "/api/v1/email-actions/:token"},
+		{"one-click", http.MethodPost, "/api/v1/email-actions/" + token + "/unsubscribe", "/api/v1/email-actions/:token/unsubscribe"},
+		{"unmatched", http.MethodGet, "/api/v1/email-actions/" + token + "/nope", "/api/v1/email-actions/:redacted"},
+		{"unknown method", http.MethodPut, "/api/v1/email-actions/" + token, "/api/v1/email-actions/:redacted"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
+			r := gin.New()
+			r.Use(RequestLogger())
+			ok := func(c *gin.Context) { c.Status(http.StatusOK) }
+			r.GET("/api/v1/email-actions/:token", ok)
+			r.POST("/api/v1/email-actions/:token", ok)
+			r.POST("/api/v1/email-actions/:token/unsubscribe", ok)
+
+			r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(tt.method, tt.path, nil))
+
+			out := buf.String()
+			if strings.Contains(out, token) {
+				t.Fatalf("log contains the email action token: %s", out)
+			}
+			if !strings.Contains(out, "path="+tt.wantPath) {
+				t.Fatalf("log path: want %q in %s", tt.wantPath, out)
+			}
+		})
+	}
+}

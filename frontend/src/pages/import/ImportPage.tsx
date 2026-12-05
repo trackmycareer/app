@@ -452,7 +452,7 @@ export default function ImportPage() {
                     bg-[var(--color-error)]/5 p-4 text-center"
                   role="alert"
                 >
-                  <p className="text-sm text-[var(--color-error)]">{error}</p>
+                  <p className="text-sm text-[var(--color-error-text)]">{error}</p>
                   <button
                     type="button"
                     onClick={handleClearFile}

@@ -10,6 +10,9 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	// Embeds the IANA zone database so user time zones resolve even in a
+	// container image without /usr/share/zoneinfo.
+	_ "time/tzdata"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -24,6 +27,7 @@ import (
 	"github.com/trackmycareer/app/internal/config"
 	"github.com/trackmycareer/app/internal/customdomain"
 	"github.com/trackmycareer/app/internal/database"
+	"github.com/trackmycareer/app/internal/emailtoken"
 	"github.com/trackmycareer/app/internal/export"
 	"github.com/trackmycareer/app/internal/gamification"
 	"github.com/trackmycareer/app/internal/importer"
@@ -44,12 +48,16 @@ import (
 	"github.com/trackmycareer/app/internal/passwordreset"
 	"github.com/trackmycareer/app/internal/polar"
 	"github.com/trackmycareer/app/internal/profile"
+	"github.com/trackmycareer/app/internal/review"
+	"github.com/trackmycareer/app/internal/scheduler"
+	"github.com/trackmycareer/app/internal/search"
 	"github.com/trackmycareer/app/internal/settings"
 	"github.com/trackmycareer/app/internal/skill"
 	"github.com/trackmycareer/app/internal/storage"
 	"github.com/trackmycareer/app/internal/tag"
 	"github.com/trackmycareer/app/internal/user"
 	"github.com/trackmycareer/app/internal/verification"
+	"github.com/trackmycareer/app/internal/weeklyprompt"
 	"github.com/trackmycareer/app/internal/win"
 	"github.com/trackmycareer/app/internal/workingtime"
 	"github.com/trackmycareer/app/pkg/response"
@@ -147,11 +155,15 @@ func main() {
 	notificationRepo := notification.NewRepository(pool)
 	compensationRepo := compensation.NewRepository(pool)
 	packetRepo := packet.NewRepository(pool)
+	emailTokenRepo := emailtoken.NewRepository(pool)
+	reviewRepo := review.NewRepository(pool)
+	weeklyPromptRepo := weeklyprompt.NewRepository(pool)
+	searchRepo := search.NewRepository(pool)
 
 	// Services
-	adminService := admin.NewService(pool)
 	exportService := export.NewService(pool, compensationEncryptor)
 	gamificationService := gamification.NewService(gamificationRepo)
+	adminService := admin.NewService(pool, gamificationService)
 	jwtManager := auth.NewJWTManager(cfg.JWTSecret)
 	oauthManager := auth.NewOAuthManager(
 		userRepo, settingsRepo, jwtManager,
@@ -163,6 +175,9 @@ func main() {
 	mailService := mailer.New(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUsername, cfg.SMTPPassword, cfg.SMTPFrom, cfg.FrontendURL)
 	verificationService := verification.NewService(verificationRepo, userRepo, mailService)
 	notificationService := notification.NewService(notificationRepo, mailService)
+	reviewService := review.NewService(reviewRepo, notificationRepo, mailService, cfg.EmailEnabled(), cfg.FrontendURL)
+	weeklyPromptService := weeklyprompt.NewService(weeklyPromptRepo, userRepo, emailTokenRepo, reviewService,
+		mailService, cfg.EmailEnabled(), cfg.FrontendURL, cfg.APIBaseURL())
 	passwordResetRepo := passwordreset.NewRepository(pool)
 
 	// MFA services
@@ -221,6 +236,7 @@ func main() {
 	certService := certification.NewService(certRepo)
 	skillService := skill.NewService(skillRepo)
 	packetService := packet.NewService(packetRepo, cfg.FrontendURL)
+	searchService := search.NewService(searchRepo)
 	companyCache := gocache.New(5*time.Minute, 10*time.Minute)
 	companyClient := company.NewCompaniesHouseClient(cfg.CompaniesHouseAPIKey, cfg.CompaniesHouseBaseURL)
 	companyService := company.NewService(companyRepo, companyCache, companyClient)
@@ -271,6 +287,10 @@ func main() {
 	verificationHandler := verification.NewHandler(verificationService)
 	passwordResetHandler := passwordreset.NewHandler(passwordResetService, passkeyChallengeFunc)
 	customDomainHandler := customdomain.NewHandler(customDomainService, userRepo)
+	reviewHandler := review.NewHandler(reviewService)
+	weeklyPromptHandler := weeklyprompt.NewHandler(weeklyPromptService)
+	weeklyPromptPublic := weeklyprompt.NewPublicHandler(weeklyPromptService)
+	searchHandler := search.NewHandler(searchService)
 	profileHandler := profile.NewHandler(userRepo, gamificationRepo, winRepo, jobRepo, certRepo, skillRepo, linkedAccountService, customDomainRepo)
 
 	// Router
@@ -349,6 +369,17 @@ func main() {
 		sharedGroup.POST("/:token/opened", packetHandler.Opened)
 	}
 
+	// Weekly prompt email links (public, the token is the only credential).
+	// Same header-then-limiter order as /shared; one limiter covers all four.
+	emailActions := v1.Group("/email-actions")
+	emailActions.Use(weeklyprompt.PublicHeaders(), middleware.IPRateLimit(rate.Limit(30.0/60.0), 30))
+	{
+		emailActions.GET("/:token", weeklyPromptPublic.Status)
+		emailActions.POST("/:token", weeklyPromptPublic.Act)
+		emailActions.GET("/:token/unsubscribe", weeklyPromptPublic.RedirectToPage)
+		emailActions.POST("/:token/unsubscribe", weeklyPromptPublic.OneClick)
+	}
+
 	// Public config (feature flags)
 	v1.GET("/config", polar.GetConfigHandler(cfg))
 
@@ -378,6 +409,7 @@ func main() {
 		verified.DELETE("/user/me/avatar", userHandler.DeleteAvatar)
 		verified.POST("/user/me/delete", userHandler.DeleteAccount)
 		verified.PUT("/user/me/newsletter", userHandler.UpdateNewsletter)
+		verified.PUT("/user/me/timezone", userHandler.UpdateTimezone)
 
 		// Email change
 		verified.POST("/user/me/email/change", verificationHandler.RequestEmailChange)
@@ -412,6 +444,16 @@ func main() {
 		verified.GET("/jobs/:id", jobHandler.Get)
 		verified.PUT("/jobs/:id", jobHandler.Update)
 		verified.DELETE("/jobs/:id", jobHandler.Delete)
+		verified.POST("/jobs/:id/review-discovery/dismiss", jobHandler.DismissReviewDiscovery)
+
+		// Weekly prompt and review cycles
+		verified.GET("/weekly-prompt", weeklyPromptHandler.Get)
+		verified.PUT("/weekly-prompt", weeklyPromptHandler.Update)
+		verified.POST("/weekly-prompt/resume", weeklyPromptHandler.Resume)
+		verified.GET("/weekly-prompt/summary", weeklyPromptHandler.Summary)
+		verified.POST("/weekly-prompt/card/dismiss", weeklyPromptHandler.DismissCard)
+		verified.POST("/weekly-prompt/offer/dismiss", weeklyPromptHandler.DismissOffer)
+		verified.GET("/reviews/upcoming", reviewHandler.Upcoming)
 		verified.GET("/applications", applicationHandler.List)
 		verified.POST("/applications", applicationHandler.Create)
 		verified.GET("/applications/:id", applicationHandler.Get)
@@ -437,6 +479,16 @@ func main() {
 			searchGroup.GET("/locations/search", locationHandler.Search)
 			searchGroup.GET("/certifications/search", certHandler.Search)
 			searchGroup.GET("/skills/search", skillHandler.Search)
+		}
+
+		// Global search. Its own limiter: 5 requests a second per user, burst
+		// 15. The palette debounces at 200 ms, so typing peaks at 5 a second.
+		// search.Recover keeps search terms out of gin's panic log.
+		globalSearch := verified.Group("/search")
+		globalSearch.Use(search.Recover(), middleware.SearchRateLimit(5, 15))
+		{
+			globalSearch.GET("", searchHandler.Palette)
+			globalSearch.GET("/results", searchHandler.Results)
 		}
 
 		// Certifications
@@ -583,8 +635,22 @@ func main() {
 	// Start DNS re-verification background task.
 	linkedaccount.StartReverification(ctx, linkedAccountRepo)
 
-	// Start the certification renewal reminder engine.
-	notification.StartReminderScheduler(ctx, notificationService)
+	// Background jobs. Every send is gated by a database claim or dedup key,
+	// so overlapping runs or a second instance cannot double send.
+	scheduler.Daily(ctx, "cert-reminders", 8, notificationService.RunDailyReminders)
+	scheduler.Daily(ctx, "review-reminders", 8, reviewService.RunDaily)
+	scheduler.Daily(ctx, "email-token-prune", 3, func(ctx context.Context) {
+		n, err := emailTokenRepo.PruneExpired(ctx)
+		if err != nil {
+			slog.Error("pruning expired email tokens failed", "error", err)
+			return
+		}
+		slog.Info("pruned expired email tokens", "count", n)
+	})
+	scheduler.Every(ctx, "weekly-prompt", 15*time.Minute, weeklyPromptService.RunSweep)
+
+	// One-off backfill of streak history, in its own goroutine.
+	gamificationService.StartStreakBackfill(ctx)
 
 	// Graceful shutdown
 	srv := &http.Server{

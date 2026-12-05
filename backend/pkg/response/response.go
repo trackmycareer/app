@@ -99,7 +99,7 @@ func InternalError(c *gin.Context, err error) {
 	slog.Error("internal error",
 		"error", err.Error(),
 		"method", c.Request.Method,
-		"path", c.Request.URL.Path,
+		"path", LogPath(c),
 	)
 	Error(c, http.StatusInternalServerError, "an internal error occurred")
 }

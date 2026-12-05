@@ -48,8 +48,8 @@ export function JobCard({ job, index, onRemove }: JobCardProps) {
               className={[
                 "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
                 job.work_mode === "remote"
-                  ? "bg-[var(--color-success)]/10 text-[var(--color-success)]"
-                  : "bg-[var(--color-info)]/10 text-[var(--color-info)]",
+                  ? "bg-[var(--color-success)]/10 text-[var(--color-success-text)]"
+                  : "bg-[var(--color-info)]/10 text-[var(--color-info-text)]",
               ].join(" ")}
             >
               {job.work_mode === "remote" ? "Remote" : "Hybrid"}

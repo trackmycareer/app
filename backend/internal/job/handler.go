@@ -1,8 +1,10 @@
 package job
 
 import (
+	"errors"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -49,6 +51,48 @@ type createJobRequest struct {
 	Responsibilities *string     `json:"responsibilities"`
 	Notes            *string     `json:"notes"`
 	SortOrder        int         `json:"sort_order"`
+	// Review is optional; absent or null means no review cycle.
+	Review *reviewRequest `json:"review"`
+}
+
+// reviewRequest is the review cycle as the client sends it. NormaliseReview
+// validates it.
+type reviewRequest struct {
+	Reminders bool        `json:"reminders"`
+	Months    []int       `json:"months"`
+	NextDate  *types.Date `json:"next_date"`
+}
+
+func (r *reviewRequest) toReview() Review {
+	if r == nil {
+		return EmptyReview()
+	}
+	return Review{Reminders: r.Reminders, Months: r.Months, NextDate: r.NextDate}
+}
+
+// writeServiceError maps service errors to responses.
+func writeServiceError(c *gin.Context, err error) {
+	var ve *ValidationError
+	if errors.As(err, &ve) {
+		response.BadRequest(c, ve.Error())
+		return
+	}
+	if strings.Contains(err.Error(), "invalid employment_type") ||
+		strings.Contains(err.Error(), "invalid transition_type") ||
+		strings.Contains(err.Error(), "invalid work_mode") {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	response.InternalError(c, err)
+}
+
+// clearZeroDate treats an empty date string (decoded as the zero date) as no
+// date, which is what clients mean by it.
+func clearZeroDate(d *types.Date) *types.Date {
+	if d == nil || d.IsZero() {
+		return nil
+	}
+	return d
 }
 
 func (h *Handler) Create(c *gin.Context) {
@@ -85,12 +129,18 @@ func (h *Handler) Create(c *gin.Context) {
 		return
 	}
 
+	review, err := NormaliseReview(req.Review.toReview(), time.Now())
+	if err != nil {
+		writeServiceError(c, err)
+		return
+	}
+
 	j := Job{
 		UserID:           userID,
 		Company:          req.Company,
 		Title:            req.Title,
 		StartDate:        req.StartDate,
-		EndDate:          req.EndDate,
+		EndDate:          clearZeroDate(req.EndDate),
 		EmploymentType:   req.EmploymentType,
 		TransitionType:   req.TransitionType,
 		Location:         req.Location,
@@ -98,15 +148,11 @@ func (h *Handler) Create(c *gin.Context) {
 		Responsibilities: req.Responsibilities,
 		Notes:            req.Notes,
 		SortOrder:        req.SortOrder,
+		Review:           review,
 	}
 
 	if err := h.svc.Create(c.Request.Context(), &j); err != nil {
-		if strings.Contains(err.Error(), "invalid employment_type") ||
-			strings.Contains(err.Error(), "invalid transition_type") {
-			response.BadRequest(c, err.Error())
-			return
-		}
-		response.InternalError(c, err)
+		writeServiceError(c, err)
 		return
 	}
 
@@ -143,17 +189,22 @@ func (h *Handler) Get(c *gin.Context) {
 }
 
 type updateJobRequest struct {
-	Company          *string     `json:"company"`
-	Title            *string     `json:"title"`
-	StartDate        *types.Date `json:"start_date"`
-	EndDate          *types.Date `json:"end_date"`
-	EmploymentType   *string     `json:"employment_type"`
-	TransitionType   *string     `json:"transition_type"`
-	Location         *string     `json:"location"`
-	WorkMode         *string     `json:"work_mode"`
-	Responsibilities *string     `json:"responsibilities"`
-	Notes            *string     `json:"notes"`
-	SortOrder        *int        `json:"sort_order"`
+	Company   *string     `json:"company"`
+	Title     *string     `json:"title"`
+	StartDate *types.Date `json:"start_date"`
+	// EndDate: absent leaves it unchanged, null (or "") clears it so a role
+	// can be made current again.
+	EndDate          optional[types.Date] `json:"end_date"`
+	EmploymentType   *string              `json:"employment_type"`
+	TransitionType   *string              `json:"transition_type"`
+	Location         *string              `json:"location"`
+	WorkMode         *string              `json:"work_mode"`
+	Responsibilities *string              `json:"responsibilities"`
+	Notes            *string              `json:"notes"`
+	SortOrder        *int                 `json:"sort_order"`
+	// Review: absent leaves it unchanged, an object replaces it, null resets
+	// it to no review cycle.
+	Review optional[reviewRequest] `json:"review"`
 }
 
 const (
@@ -212,8 +263,8 @@ func (h *Handler) Update(c *gin.Context) {
 	if req.StartDate != nil {
 		existing.StartDate = *req.StartDate
 	}
-	if req.EndDate != nil {
-		existing.EndDate = req.EndDate
+	if req.EndDate.Set {
+		existing.EndDate = clearZeroDate(req.EndDate.Value)
 	}
 	if req.EmploymentType != nil {
 		existing.EmploymentType = *req.EmploymentType
@@ -248,14 +299,17 @@ func (h *Handler) Update(c *gin.Context) {
 	if req.SortOrder != nil {
 		existing.SortOrder = *req.SortOrder
 	}
-
-	if err := h.svc.Update(c.Request.Context(), &existing); err != nil {
-		if strings.Contains(err.Error(), "invalid employment_type") ||
-			strings.Contains(err.Error(), "invalid transition_type") {
-			response.BadRequest(c, err.Error())
+	if req.Review.Set {
+		review, err := NormaliseReview(req.Review.Value.toReview(), time.Now())
+		if err != nil {
+			writeServiceError(c, err)
 			return
 		}
-		response.InternalError(c, err)
+		existing.Review = review
+	}
+
+	if err := h.svc.Update(c.Request.Context(), &existing); err != nil {
+		writeServiceError(c, err)
 		return
 	}
 
@@ -271,6 +325,29 @@ func (h *Handler) Update(c *gin.Context) {
 		slog.Error("gamification recording failed", "error", awardsErr.Error(), "action", "job_updated", "user_id", userID.String())
 	}
 	response.OKWithAwards(c, updated, awards)
+}
+
+// DismissReviewDiscovery records "Not now" on the prompt to set review months
+// for a role. 204, or 404 for a role the user does not own.
+func (h *Handler) DismissReviewDiscovery(c *gin.Context) {
+	userID := c.MustGet("user_id").(uuid.UUID)
+
+	jobID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.NotFound(c, "job not found")
+		return
+	}
+
+	if err := h.svc.DismissReviewDiscovery(c.Request.Context(), userID, jobID); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			response.NotFound(c, "job not found")
+			return
+		}
+		response.InternalError(c, err)
+		return
+	}
+
+	response.NoContent(c)
 }
 
 func (h *Handler) Delete(c *gin.Context) {

@@ -3,10 +3,38 @@
 #
 # Shared review packets carry a bearer token in the path. Link unfurlers do not
 # run JavaScript, so these must be real response headers rather than meta tags.
-# Keep this the only rule that sets Referrer-Policy: Pages joins the values of
-# a header set by more than one matching rule with a comma.
+# The same applies to the weekly prompt email pages (/unsubscribe/:token and
+# /resume/:token). Keep each path in exactly one rule that sets Referrer-Policy:
+# Pages joins the values of a header set by more than one matching rule with a
+# comma.
 /shared/*
   X-Robots-Tag: noindex, nofollow
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+/unsubscribe/*
+  X-Robots-Tag: noindex, nofollow
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+/resume/*
+  X-Robots-Tag: noindex, nofollow
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+# The search results page holds what the user searched for in its query
+# string, so a page loaded there sends no referrer and is not cached. Matches
+# the location = /search block in deploy/nginx.conf.
+/search
   Referrer-Policy: no-referrer
   Cache-Control: no-store
   X-Frame-Options: DENY

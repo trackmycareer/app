@@ -5,68 +5,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/trackmycareer/app/pkg/types"
 )
 
-func TestNextRunAt(t *testing.T) {
-	const hour = 8
-
-	tests := []struct {
-		name string
-		now  time.Time
-		want time.Time
-	}{
-		{
-			name: "before target hour same day",
-			now:  time.Date(2026, 6, 27, 6, 0, 0, 0, time.UTC),
-			want: time.Date(2026, 6, 27, 8, 0, 0, 0, time.UTC),
-		},
-		{
-			name: "exactly target hour rolls to next day",
-			now:  time.Date(2026, 6, 27, 8, 0, 0, 0, time.UTC),
-			want: time.Date(2026, 6, 28, 8, 0, 0, 0, time.UTC),
-		},
-		{
-			name: "after target hour rolls to next day",
-			now:  time.Date(2026, 6, 27, 9, 30, 0, 0, time.UTC),
-			want: time.Date(2026, 6, 28, 8, 0, 0, 0, time.UTC),
-		},
-		{
-			name: "one second before target hour",
-			now:  time.Date(2026, 6, 27, 7, 59, 59, 0, time.UTC),
-			want: time.Date(2026, 6, 27, 8, 0, 0, 0, time.UTC),
-		},
-		{
-			name: "month boundary",
-			now:  time.Date(2026, 6, 30, 23, 30, 0, 0, time.UTC),
-			want: time.Date(2026, 7, 1, 8, 0, 0, 0, time.UTC),
-		},
-		{
-			name: "year boundary",
-			now:  time.Date(2026, 12, 31, 23, 30, 0, 0, time.UTC),
-			want: time.Date(2027, 1, 1, 8, 0, 0, 0, time.UTC),
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := nextRunAt(tt.now, hour)
-			if !got.Equal(tt.want) {
-				t.Errorf("nextRunAt(%v) = %v, want %v", tt.now, got, tt.want)
-			}
-			if !got.After(tt.now) {
-				t.Errorf("nextRunAt(%v) = %v is not strictly after now", tt.now, got)
-			}
-		})
-	}
-}
-
 func TestApplicableType(t *testing.T) {
 	tests := []struct {
-		name                       string
-		days                       int
+		name                        string
+		days                        int
 		remind90, remind30, remind7 bool
-		want                       string
+		want                        string
 	}{
 		{"outside window above 90", 91, true, true, true, ""},
 		{"at 90 days", 90, true, true, true, TypeExpiry90},
@@ -100,11 +49,11 @@ func TestComposeReminder(t *testing.T) {
 	expiry := types.NewDate(time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC))
 
 	tests := []struct {
-		name           string
-		due            DueReminder
-		wantTitle      string
-		bodyContains   []string
-		bodyExcludes   []string
+		name         string
+		due          DueReminder
+		wantTitle    string
+		bodyContains []string
+		bodyExcludes []string
 	}{
 		{
 			name: "plural days",
@@ -163,5 +112,32 @@ func TestComposeReminder(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCertDedupKey(t *testing.T) {
+	id := uuid.MustParse("7f2c1a4e-2b1d-4c43-9d8a-0f6f3d1b2c3d")
+	expiry := types.NewDate(time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC))
+	// Must match migration 024's backfill: 'cert:' || id || ':' || type || ':' || YYYY-MM-DD.
+	want := "cert:7f2c1a4e-2b1d-4c43-9d8a-0f6f3d1b2c3d:cert_expiry_30:2026-09-01"
+	if got := certDedupKey(id, TypeExpiry30, expiry); got != want {
+		t.Errorf("certDedupKey = %q, want %q", got, want)
+	}
+}
+
+func TestValidReviewLeadWeeks(t *testing.T) {
+	tests := []struct {
+		in   int
+		want bool
+	}{
+		{0, false}, {1, false}, {2, true}, {3, false}, {4, true}, {5, false}, {6, true}, {8, false}, {-4, false},
+	}
+	for _, tt := range tests {
+		if got := ValidReviewLeadWeeks(tt.in); got != tt.want {
+			t.Errorf("ValidReviewLeadWeeks(%d) = %v, want %v", tt.in, got, tt.want)
+		}
+	}
+	if !ValidReviewLeadWeeks(DefaultPreferences().ReviewLeadWeeks) {
+		t.Error("the default lead time must be valid")
 	}
 }

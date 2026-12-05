@@ -185,7 +185,7 @@ export function TOTPSetupWizard({ open, onClose }: TOTPSetupWizardProps) {
 
           {error && (
             <p
-              className="rounded-[var(--radius-md)] bg-[var(--color-error)]/10 px-3 py-2 text-sm text-[var(--color-error)]"
+              className="rounded-[var(--radius-md)] bg-[var(--color-error)]/10 px-3 py-2 text-sm text-[var(--color-error-text)]"
               role="alert"
             >
               {error}

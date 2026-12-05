@@ -1,6 +1,7 @@
 import { useUIStore } from "@/stores/ui";
 import { MenuIcon } from "@/components/icons";
 import { NotificationBell } from "@/components/NotificationBell";
+import { SearchTrigger } from "@/components/search/SearchTrigger";
 
 interface TopbarProps {
   title?: string;
@@ -27,7 +28,8 @@ export function Topbar({ title }: TopbarProps) {
           {title}
         </h1>
       )}
-      <div className="ml-auto">
+      <SearchTrigger />
+      <div>
         <NotificationBell />
       </div>
     </header>

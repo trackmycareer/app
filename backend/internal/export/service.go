@@ -3,11 +3,13 @@ package export
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/trackmycareer/app/internal/mfa/crypto"
@@ -25,11 +27,21 @@ type ExportData struct {
 	Tags           []exportTag    `json:"tags"`
 	Compensation   []exportComp   `json:"compensation"`
 	ReviewPackets  []exportPacket `json:"review_packets"`
+	// WeeklyPrompt is omitted when the user has never touched the setting.
+	WeeklyPrompt *exportWeeklyPrompt `json:"weekly_prompt,omitempty"`
 }
 
 type exportUser struct {
-	Name  string `json:"name"`
-	Email string `json:"email"`
+	Name     string  `json:"name"`
+	Email    string  `json:"email"`
+	Timezone *string `json:"timezone,omitempty"`
+}
+
+type exportWeeklyPrompt struct {
+	Enabled  bool       `json:"enabled"`
+	Weekday  int        `json:"weekday"`
+	Slot     string     `json:"slot"`
+	PausedAt *time.Time `json:"paused_at,omitempty"`
 }
 
 type exportTag struct {
@@ -66,6 +78,9 @@ type exportJob struct {
 	Location         *string     `json:"location,omitempty"`
 	WorkMode         string      `json:"work_mode"`
 	Responsibilities *string     `json:"responsibilities,omitempty"`
+	ReviewReminders  bool        `json:"review_reminders"`
+	ReviewMonths     []int       `json:"review_months"`
+	ReviewNextDate   *types.Date `json:"review_next_date,omitempty"`
 }
 
 type exportCert struct {
@@ -171,8 +186,8 @@ func (s *Service) collect(ctx context.Context, userID uuid.UUID, forMarkdown boo
 
 	// Fetch user info
 	err := s.pool.QueryRow(ctx,
-		`SELECT name, email FROM users WHERE id = $1`, userID,
-	).Scan(&data.User.Name, &data.User.Email)
+		`SELECT name, email, timezone FROM users WHERE id = $1`, userID,
+	).Scan(&data.User.Name, &data.User.Email, &data.User.Timezone)
 	if err != nil {
 		return ExportData{}, fmt.Errorf("fetching user for export: %w", err)
 	}
@@ -279,7 +294,8 @@ func (s *Service) collect(ctx context.Context, userID uuid.UUID, forMarkdown boo
 
 	// Fetch jobs
 	jobRows, err := s.pool.Query(ctx,
-		`SELECT company, title, start_date, end_date, employment_type, location, work_mode, responsibilities
+		`SELECT company, title, start_date, end_date, employment_type, location, work_mode, responsibilities,
+			review_reminders, review_months, review_next_date
 		FROM jobs WHERE user_id = $1 ORDER BY start_date DESC`, userID)
 	if err != nil {
 		return ExportData{}, fmt.Errorf("fetching jobs for export: %w", err)
@@ -288,10 +304,18 @@ func (s *Service) collect(ctx context.Context, userID uuid.UUID, forMarkdown boo
 
 	data.Jobs = []exportJob{}
 	for jobRows.Next() {
-		var j exportJob
+		var (
+			j      exportJob
+			months []int16
+		)
 		if err := jobRows.Scan(&j.Company, &j.Title, &j.StartDate, &j.EndDate,
-			&j.EmploymentType, &j.Location, &j.WorkMode, &j.Responsibilities); err != nil {
+			&j.EmploymentType, &j.Location, &j.WorkMode, &j.Responsibilities,
+			&j.ReviewReminders, &months, &j.ReviewNextDate); err != nil {
 			return ExportData{}, fmt.Errorf("scanning job: %w", err)
+		}
+		j.ReviewMonths = make([]int, len(months))
+		for i, m := range months {
+			j.ReviewMonths[i] = int(m)
 		}
 		data.Jobs = append(data.Jobs, j)
 	}
@@ -383,6 +407,17 @@ func (s *Service) collect(ctx context.Context, userID uuid.UUID, forMarkdown boo
 		if err := compRows.Err(); err != nil {
 			return ExportData{}, fmt.Errorf("iterating compensation: %w", err)
 		}
+	}
+
+	var wp exportWeeklyPrompt
+	err = s.pool.QueryRow(ctx,
+		`SELECT enabled, weekday, slot, paused_at FROM weekly_prompt_preferences WHERE user_id = $1`, userID,
+	).Scan(&wp.Enabled, &wp.Weekday, &wp.Slot, &wp.PausedAt)
+	switch {
+	case err == nil:
+		data.WeeklyPrompt = &wp
+	case !errors.Is(err, pgx.ErrNoRows):
+		return ExportData{}, fmt.Errorf("fetching weekly prompt for export: %w", err)
 	}
 
 	if forMarkdown {
@@ -546,6 +581,12 @@ func (s *Service) ExportMarkdown(ctx context.Context, userID uuid.UUID) (string,
 	b.WriteString("# Career Portfolio\n\n")
 	b.WriteString(fmt.Sprintf("**Name:** %s\n", data.User.Name))
 	b.WriteString(fmt.Sprintf("**Email:** %s\n", data.User.Email))
+	if data.User.Timezone != nil {
+		fmt.Fprintf(&b, "**Time zone:** %s\n", *data.User.Timezone)
+	}
+	if line := weeklyPromptLine(data.WeeklyPrompt); line != "" {
+		fmt.Fprintf(&b, "**Weekly prompt:** %s\n", line)
+	}
 	b.WriteString(fmt.Sprintf("**Exported:** %s\n\n", data.ExportedAt.Format("2 January 2006")))
 
 	// Jobs
@@ -566,6 +607,9 @@ func (s *Service) ExportMarkdown(ctx context.Context, userID uuid.UUID) (string,
 			}
 			if j.WorkMode != "" && j.WorkMode != "onsite" {
 				b.WriteString(fmt.Sprintf("**Work mode:** %s\n", labelOr(workModeLabels, j.WorkMode)))
+			}
+			if line := reviewCycleLine(j); line != "" {
+				fmt.Fprintf(&b, "**Review cycle:** %s\n", line)
 			}
 			if j.Responsibilities != nil && *j.Responsibilities != "" {
 				b.WriteString(fmt.Sprintf("\n%s\n", *j.Responsibilities))
@@ -741,4 +785,61 @@ func groupThousands(n int64) string {
 		b.WriteRune(d)
 	}
 	return b.String()
+}
+
+var weekdayNames = map[int]string{
+	1: "Mondays", 2: "Tuesdays", 3: "Wednesdays", 4: "Thursdays", 5: "Fridays", 6: "Saturdays", 7: "Sundays",
+}
+
+var slotTimes = map[string]string{"morning": "09:00", "afternoon": "15:00", "evening": "19:00"}
+
+// weeklyPromptLine reads "Fridays at 15:00", "Fridays at 15:00 (paused)" or
+// "Off"; empty when the user never set it.
+func weeklyPromptLine(wp *exportWeeklyPrompt) string {
+	if wp == nil {
+		return ""
+	}
+	if !wp.Enabled {
+		return "Off"
+	}
+	line := fmt.Sprintf("%s at %s", weekdayNames[wp.Weekday], slotTimes[wp.Slot])
+	if wp.PausedAt != nil {
+		line += " (paused)"
+	}
+	return line
+}
+
+// reviewCycleLine reads "January and July", with the next exact date and
+// whether reminders are on; empty when no months are set.
+func reviewCycleLine(j exportJob) string {
+	if len(j.ReviewMonths) == 0 {
+		return ""
+	}
+	names := make([]string, 0, len(j.ReviewMonths))
+	for _, m := range j.ReviewMonths {
+		if m >= 1 && m <= 12 {
+			names = append(names, time.Month(m).String())
+		}
+	}
+	line := joinAnd(names)
+	if j.ReviewNextDate != nil {
+		line += ", next on " + j.ReviewNextDate.Format("2 January 2006")
+	}
+	if j.ReviewReminders {
+		line += ", reminders on"
+	} else {
+		line += ", reminders off"
+	}
+	return line
+}
+
+func joinAnd(items []string) string {
+	switch len(items) {
+	case 0:
+		return ""
+	case 1:
+		return items[0]
+	default:
+		return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
+	}
 }

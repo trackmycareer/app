@@ -212,7 +212,7 @@ export function JobCompensationSection({
                   )}
 
                   {hasError && (
-                    <p id={errorId} className="mt-2 text-xs text-[var(--color-error)]" role="alert">
+                    <p id={errorId} className="mt-2 text-xs text-[var(--color-error-text)]" role="alert">
                       Amounts must be valid, non-negative numbers.
                     </p>
                   )}

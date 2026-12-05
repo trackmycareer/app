@@ -181,7 +181,7 @@ export function BadgeFormModal({
             placeholder='{"entity":"win","threshold":1}'
           />
           {configError && (
-            <p className="text-xs text-[var(--color-error)]" role="alert">
+            <p className="text-xs text-[var(--color-error-text)]" role="alert">
               {configError}
             </p>
           )}

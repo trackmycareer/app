@@ -13,7 +13,8 @@ import { TagBadge } from "@/components/TagBadge";
 import { JobOptionGroups } from "@/components/JobOptionGroups";
 import { SavingFields } from "@/components/SavingFields";
 import { LiveRegion } from "@/components/LiveRegion";
-import { FileTextIcon, SpinnerIcon, TrophyIcon } from "@/components/icons";
+import { WeeklyPromptOffer } from "@/components/reminders/WeeklyPromptOffer";
+import { CloseIcon, FileTextIcon, SpinnerIcon, TrophyIcon } from "@/components/icons";
 import {
   useWinsQuery,
   useCreateWinMutation,
@@ -26,9 +27,13 @@ import { useJobsQuery } from "@/hooks/queries/useJobsQuery";
 import { useSavingFields } from "@/hooks/useSavingFields";
 import { findCoveringJob } from "@/lib/jobs";
 import { formatMoney } from "@/lib/money";
+import { WEEKLY_PROMPT_QUESTIONS, isWinCategory } from "@/lib/weeklyPromptQuestions";
 import type { Win } from "@/types";
 
 const PAGE_SIZE = 20;
+
+/** Longest title the quick add accepts from a ?title= link. */
+const PREFILL_TITLE_MAX = 255;
 
 /** Role filter value for wins with no role. */
 const NO_ROLE = "none";
@@ -48,6 +53,8 @@ export default function WinsList() {
   const [searchParams, setSearchParams] = useSearchParams();
   const filterJob = searchParams.get("job") ?? "";
   const filterNoRole = filterJob === NO_ROLE;
+  // ?tag= comes from a tag result in search.
+  const filterTag = searchParams.get("tag") ?? "";
 
   // Quick-add form state
   const [title, setTitle] = useState("");
@@ -62,6 +69,11 @@ export default function WinsList() {
   const saving = useSavingFields("quick-add");
   const { reset: resetSaving, validate: validateSaving } = saving;
   const isCostSaving = category === "cost_saving";
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  // Set when quick add is opened from a weekly prompt link; the question shows
+  // above the title until the category changes or the win is saved.
+  const [promptQuestion, setPromptQuestion] = useState<string | null>(null);
+  const [focusTitle, setFocusTitle] = useState(false);
 
   // Filter state
   const [search, setSearch] = useState("");
@@ -78,9 +90,14 @@ export default function WinsList() {
     setOffset(0);
     setQuickJobChosen(false);
   }
+  const [lastFilterTag, setLastFilterTag] = useState(filterTag);
+  if (lastFilterTag !== filterTag) {
+    setLastFilterTag(filterTag);
+    setOffset(0);
+  }
 
   // Results are only announced once the user has changed a filter, not on first load.
-  const filterKey = `${search}\u0000${filterCategory}\u0000${filterJob}`;
+  const filterKey = `${search}\u0000${filterCategory}\u0000${filterJob}\u0000${filterTag}`;
   const [lastFilterKey, setLastFilterKey] = useState(filterKey);
   const [filtersChanged, setFiltersChanged] = useState(false);
   if (lastFilterKey !== filterKey) {
@@ -89,6 +106,7 @@ export default function WinsList() {
   }
 
   const roleFilterRef = useRef<HTMLSelectElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Delete modal state
   const [deleteTarget, setDeleteTarget] = useState<Win | null>(null);
@@ -102,6 +120,7 @@ export default function WinsList() {
   if (search) params.search = search;
   if (filterCategory) params.category = filterCategory;
   if (filterJob) params.job_id = filterJob;
+  if (filterTag) params.tag_id = filterTag;
 
   const { data: winsData, isLoading, isError, isPlaceholderData } = useWinsQuery(params);
   const { data: tags } = useTagsQuery();
@@ -122,6 +141,7 @@ export default function WinsList() {
   const chosenJobId = quickJobChosen ? quickJobId : suggestedJobId;
   const effectiveJobId = jobs && !jobs.some((j) => j.id === chosenJobId) ? "" : chosenJobId;
 
+  const activeTag = filterTag ? tags?.find((t) => t.id === filterTag) : undefined;
   const wins = winsData?.wins ?? [];
   const total = winsData?.total ?? wins.length;
 
@@ -135,8 +155,49 @@ export default function WinsList() {
     setTitleError("");
     setQuickJobId("");
     setQuickJobChosen(false);
+    setPromptQuestion(null);
     resetSaving();
   }, [resetSaving]);
+
+  // /wins?new=1&category=<category> comes from the weekly prompt email and the
+  // dashboard card, and /wins?new=1&title=<text> from search with no matches.
+  // Apply it once, then drop the params so a refresh or the back button does
+  // not reapply it.
+  useEffect(() => {
+    if (searchParams.get("new") !== "1") return;
+    const requestedTitle = searchParams.get("title")?.trim();
+    if (requestedTitle) {
+      setTitle(Array.from(requestedTitle).slice(0, PREFILL_TITLE_MAX).join(""));
+      setTitleError("");
+    }
+    const requested = searchParams.get("category");
+    if (isWinCategory(requested)) {
+      setCategory(requested);
+      setPromptQuestion(WEEKLY_PROMPT_QUESTIONS[requested] ?? null);
+    } else {
+      setCategory("general");
+      setPromptQuestion(null);
+    }
+    setFocusTitle(true);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("new");
+        next.delete("category");
+        next.delete("title");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [searchParams, setSearchParams]);
+
+  // Focus after the render that adds the question and the title's
+  // aria-describedby, so the question is read with the field on arrival.
+  useEffect(() => {
+    if (!focusTitle) return;
+    setFocusTitle(false);
+    titleInputRef.current?.focus();
+  }, [focusTitle]);
 
   const handleSubmit = useCallback(
     (e: FormEvent) => {
@@ -229,8 +290,26 @@ export default function WinsList() {
     }
   }, [jobs, filterJob, filterNoRole, setFilterJob]);
 
+  const clearFilterTag = useCallback(() => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("tag");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
+
+  // The same for a ?tag= whose tag has since been deleted.
+  useEffect(() => {
+    if (tags && filterTag && !tags.some((t) => t.id === filterTag)) {
+      clearFilterTag();
+    }
+  }, [tags, filterTag, clearFilterTag]);
+
   // An empty "No role" list only means every win is linked when nothing else narrows it.
-  const allLinked = filterNoRole && !search && !filterCategory;
+  const allLinked = filterNoRole && !search && !filterCategory && !filterTag;
 
   // Blank while new results load, so the region changes and re-announces even when
   // the count is the same as before.
@@ -269,9 +348,19 @@ export default function WinsList() {
             bg-[var(--bg-surface)] p-4 lg:p-5"
         >
           <form onSubmit={handleSubmit} className="space-y-3">
+            {promptQuestion && (
+              <p
+                id="quick-add-question"
+                className="text-base font-semibold text-[var(--text-primary)]"
+              >
+                {promptQuestion}
+              </p>
+            )}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
               <div className="flex-1">
                 <TextInput
+                  ref={titleInputRef}
+                  aria-describedby={promptQuestion ? "quick-add-question" : undefined}
                   placeholder="What did you achieve?"
                   value={title}
                   onChange={(e) => {
@@ -295,7 +384,10 @@ export default function WinsList() {
                 <div className="flex-1 sm:flex-none sm:w-44">
                   <Select
                     value={category}
-                    onChange={(e) => setCategory(e.target.value)}
+                    onChange={(e) => {
+                      setCategory(e.target.value);
+                      setPromptQuestion(null);
+                    }}
                     aria-label="Category"
                   >
                     {CATEGORY_OPTIONS.map((opt) => (
@@ -401,9 +493,37 @@ export default function WinsList() {
           </form>
         </section>
 
+        <WeeklyPromptOffer onDismissed={() => titleInputRef.current?.focus()} />
+
         {/* Filters */}
         <section aria-label="Filter wins" className="space-y-3">
+          {activeTag && (
+            <div
+              className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] bg-[var(--bg-elevated)]
+                py-0.5 pl-2.5 pr-0.5 text-sm text-[var(--text-primary)]"
+            >
+              <span>
+                Tagged <span className="font-mono font-medium">{activeTag.name}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  clearFilterTag();
+                  // The chip goes with the filter, so focus moves to the next filter control.
+                  searchInputRef.current?.focus();
+                }}
+                aria-label={`Remove tag filter ${activeTag.name}`}
+                className="flex min-h-7 min-w-7 items-center justify-center rounded-[var(--radius-sm)]
+                  text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]
+                  focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-default)]
+                  touch:min-h-11 touch:min-w-11"
+              >
+                <CloseIcon width={14} height={14} aria-hidden="true" />
+              </button>
+            </div>
+          )}
           <TextInput
+            ref={searchInputRef}
             placeholder="Search wins..."
             value={search}
             onChange={(e) => handleSearchChange(e.target.value)}
@@ -480,7 +600,7 @@ export default function WinsList() {
           {isError && (
             <div
               className="rounded-[var(--radius-lg)] border border-[var(--color-error)]/30
-                bg-[var(--color-error)]/5 p-4 text-center text-sm text-[var(--color-error)]"
+                bg-[var(--color-error)]/5 p-4 text-center text-sm text-[var(--color-error-text)]"
               role="alert"
             >
               Failed to load wins. Please try again later.
@@ -516,7 +636,25 @@ export default function WinsList() {
             </div>
           )}
 
-          {!isLoading && !isError && wins.length === 0 && !filterJob && (
+          {!isLoading && !isError && wins.length === 0 && !filterJob && filterTag && (
+            <div className="py-16 text-center">
+              <h2 className="mb-4 text-lg font-semibold text-[var(--text-primary)]">
+                No wins match these filters.
+              </h2>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  clearFilterTag();
+                  searchInputRef.current?.focus();
+                }}
+              >
+                Remove tag filter
+              </Button>
+            </div>
+          )}
+
+          {!isLoading && !isError && wins.length === 0 && !filterJob && !filterTag && (
             <div className="py-16 text-center">
               <TrophyIcon
                 width={48}

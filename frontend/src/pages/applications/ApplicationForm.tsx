@@ -10,6 +10,7 @@ import { LocationAutocomplete } from "@/components/LocationAutocomplete";
 import { SpinnerIcon } from "@/components/icons";
 import { FormActionBar } from "@/components/FormActionBar";
 import { UnsavedChangesModal } from "@/components/UnsavedChangesModal";
+import { RecordLoadError, isNotFoundError } from "@/components/search/ItemGoneNotice";
 import { useFormSnapshot } from "@/hooks/useFormSnapshot";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import {
@@ -25,7 +26,14 @@ export default function ApplicationForm() {
   const navigate = useNavigate();
   const isEditing = !!id;
 
-  const { data: existing, isLoading: isLoadingApplication } = useApplicationQuery(id ?? "");
+  const {
+    data: existing,
+    isLoading: isLoadingApplication,
+    error: applicationError,
+    refetch: refetchApplication,
+  } = useApplicationQuery(id ?? "");
+  // A record that no longer exists replaces the form, so it must not hold the page.
+  const recordGone = isEditing && isNotFoundError(applicationError);
   const createMutation = useCreateApplicationMutation();
   const updateMutation = useUpdateApplicationMutation();
 
@@ -48,7 +56,7 @@ export default function ApplicationForm() {
     { company, title, status, appliedDate, location, workMode, jobUrl, source, salary, notes },
     isEditing ? populated : true,
   );
-  const { blocker, allowLeave } = useUnsavedChangesGuard(dirty);
+  const { blocker, allowLeave } = useUnsavedChangesGuard(dirty && !recordGone);
 
   const handleDiscard = useCallback(() => {
     setCompanyError("");
@@ -153,6 +161,22 @@ export default function ApplicationForm() {
             aria-hidden="true"
           />
           <span className="sr-only">Loading application...</span>
+        </div>
+      </>
+    );
+  }
+
+  if (isEditing && applicationError && (recordGone || !existing)) {
+    return (
+      <>
+        <Topbar title="Edit Application" />
+        <div className="mx-auto max-w-2xl p-4 lg:p-6">
+          <RecordLoadError
+            error={applicationError}
+            typeLabel="application"
+            listPath="/applications"
+            onRetry={() => void refetchApplication()}
+          />
         </div>
       </>
     );

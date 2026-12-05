@@ -10,6 +10,7 @@ import { SavingFields } from "@/components/SavingFields";
 import { SpinnerIcon } from "@/components/icons";
 import { FormActionBar } from "@/components/FormActionBar";
 import { UnsavedChangesModal } from "@/components/UnsavedChangesModal";
+import { RecordLoadError, isNotFoundError } from "@/components/search/ItemGoneNotice";
 import { CATEGORY_OPTIONS } from "@/components/CategoryBadge";
 import {
   useWinQuery,
@@ -34,7 +35,14 @@ export default function WinForm() {
   const navigate = useNavigate();
   const isEditing = !!id;
 
-  const { data: existingWin, isLoading: isLoadingWin } = useWinQuery(id ?? "");
+  const {
+    data: existingWin,
+    isLoading: isLoadingWin,
+    error: winError,
+    refetch: refetchWin,
+  } = useWinQuery(id ?? "");
+  // A record that no longer exists replaces the form, so it must not hold the page.
+  const recordGone = isEditing && isNotFoundError(winError);
   const { data: tags } = useTagsQuery();
   const { data: jobs, isError: jobsFailed } = useJobsQuery();
   const createMutation = useCreateWinMutation();
@@ -92,7 +100,7 @@ export default function WinForm() {
     // A failed role list must not switch the guard off for the rest of the form.
     isEditing ? populated && (!!jobs || jobsFailed) : true,
   );
-  const { blocker, allowLeave } = useUnsavedChangesGuard(dirty);
+  const { blocker, allowLeave } = useUnsavedChangesGuard(dirty && !recordGone);
 
   const handleDiscard = useCallback(() => {
     setTitleError("");
@@ -190,6 +198,22 @@ export default function WinForm() {
             aria-hidden="true"
           />
           <span className="sr-only">Loading win...</span>
+        </div>
+      </>
+    );
+  }
+
+  if (isEditing && winError && (recordGone || !existingWin)) {
+    return (
+      <>
+        <Topbar title="Edit Win" />
+        <div className="mx-auto max-w-2xl p-4 lg:p-6">
+          <RecordLoadError
+            error={winError}
+            typeLabel="win"
+            listPath="/wins"
+            onRetry={() => void refetchWin()}
+          />
         </div>
       </>
     );

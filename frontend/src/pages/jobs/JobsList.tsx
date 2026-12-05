@@ -84,7 +84,7 @@ export default function JobsList() {
         {isError && (
           <div
             className="rounded-[var(--radius-lg)] border border-[var(--color-error)]/30
-              bg-[var(--color-error)]/5 p-4 text-center text-sm text-[var(--color-error)]"
+              bg-[var(--color-error)]/5 p-4 text-center text-sm text-[var(--color-error-text)]"
             role="alert"
           >
             Failed to load roles. Please try again later.
@@ -202,8 +202,8 @@ export default function JobsList() {
                               className={[
                                 "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
                                 job.work_mode === "remote"
-                                  ? "bg-[var(--color-success)]/10 text-[var(--color-success)]"
-                                  : "bg-[var(--color-info)]/10 text-[var(--color-info)]",
+                                  ? "bg-[var(--color-success)]/10 text-[var(--color-success-text)]"
+                                  : "bg-[var(--color-info)]/10 text-[var(--color-info-text)]",
                               ].join(" ")}
                             >
                               {job.work_mode === "remote" ? "Remote" : "Hybrid"}

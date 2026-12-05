@@ -157,7 +157,7 @@ export function WorkingTimeDialog({ open, onClose, saved, onSaved }: WorkingTime
         {saveError && (
           <div
             className="mb-4 rounded-[var(--radius-lg)] border border-[var(--color-error)]/30
-              bg-[var(--color-error)]/5 p-3 text-sm text-[var(--color-error)]"
+              bg-[var(--color-error)]/5 p-3 text-sm text-[var(--color-error-text)]"
             role="alert"
           >
             {saveError}

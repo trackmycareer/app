@@ -53,7 +53,7 @@ export function PasswordConfirmModal({
         {description && <p className="text-sm text-[var(--text-secondary)]">{description}</p>}
 
         {displayError && (
-          <p className="text-sm text-[var(--color-error)]" role="alert">
+          <p className="text-sm text-[var(--color-error-text)]" role="alert">
             {displayError}
           </p>
         )}

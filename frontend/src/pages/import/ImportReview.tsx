@@ -189,7 +189,7 @@ export function ImportReview({
               className="flex-shrink-0 text-[var(--color-warning)]"
               aria-hidden="true"
             />
-            <p className="text-sm font-medium text-[var(--color-warning)]">
+            <p className="text-sm font-medium text-[var(--color-warning-text)]">
               The following items may need your attention
             </p>
           </div>

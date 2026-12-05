@@ -5,7 +5,7 @@ export const APP_DOMAIN = import.meta.env.VITE_APP_DOMAIN || "localhost";
 // whose accepted version differs from this is asked to accept again. Keep in
 // sync with the backend constant legal.Version in
 // app/backend/internal/legal/legal.go whenever the policies change.
-export const LEGAL_LAST_UPDATED = "2026-06-27";
+export const LEGAL_LAST_UPDATED = "2026-12-04";
 
 // The marketing site hosts the legal documents. The dashboard runs on a separate
 // origin (app.trackmy.career) and links out to them.

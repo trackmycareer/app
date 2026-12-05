@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import type { FormEvent } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import type { Location } from "react-router";
 import { useAuthStore } from "@/stores/auth";
 import { apiClient } from "@/lib/api";
 import { LEGAL_URLS } from "@/lib/constants";
@@ -8,11 +9,39 @@ import { Button } from "@/components/Button";
 import { TextInput } from "@/components/TextInput";
 import { MFAChallenge } from "@/components/MFAChallenge";
 import { GithubIcon, GoogleIcon, BriefcaseIcon } from "@/components/icons";
+import { safeNext, storeNext } from "@/lib/safeNext";
+import { categoryLabel, isWinCategory } from "@/lib/weeklyPromptQuestions";
+
+// Where to go after signing in: a validated ?next= first, then the page
+// RequireAuth bounced the user from, then the wins list.
+function useNextPath(): string {
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const fromParam = safeNext(searchParams.get("next"));
+  if (fromParam) return fromParam;
+  const from = (location.state as { from?: Location } | null)?.from;
+  if (from) {
+    const fromState = safeNext(`${from.pathname ?? ""}${from.search ?? ""}`);
+    if (fromState) return fromState;
+  }
+  return "/wins";
+}
+
+// A weekly prompt link (/wins?new=1&category=...) gets its own heading so the
+// user knows the form is waiting on the other side.
+function quickAddCategory(next: string): string | null | undefined {
+  const url = new URL(next, window.location.origin);
+  if (url.pathname !== "/wins" || url.searchParams.get("new") !== "1") return undefined;
+  const category = url.searchParams.get("category");
+  return isWinCategory(category) ? categoryLabel(category) : null;
+}
 
 export default function Login() {
   const navigate = useNavigate();
   const login = useAuthStore((s) => s.login);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const nextPath = useNextPath();
+  const quickAdd = quickAddCategory(nextPath);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -26,9 +55,9 @@ export default function Login() {
 
   useEffect(() => {
     if (isAuthenticated) {
-      navigate("/wins", { replace: true });
+      navigate(nextPath, { replace: true });
     }
-  }, [isAuthenticated, navigate]);
+  }, [isAuthenticated, navigate, nextPath]);
 
   useEffect(() => {
     apiClient.auth
@@ -69,7 +98,7 @@ export default function Login() {
 
       const userRes = await apiClient.user.getCurrent();
       login(userRes.data.data, token);
-      navigate("/wins", { replace: true });
+      navigate(nextPath, { replace: true });
     } catch (err: unknown) {
       const axiosError = err as { response?: { status?: number; data?: { message?: string } } };
       if (axiosError.response?.status === 401) {
@@ -90,14 +119,14 @@ export default function Login() {
       try {
         const userRes = await apiClient.user.getCurrent();
         login(userRes.data.data, accessToken);
-        navigate("/wins", { replace: true });
+        navigate(nextPath, { replace: true });
       } catch {
         setError("Failed to complete sign in. Please try again.");
         setMfaSession(null);
         setMfaMethods([]);
       }
     },
-    [login, navigate],
+    [login, navigate, nextPath],
   );
 
   const handleMFACancel = useCallback(() => {
@@ -108,6 +137,7 @@ export default function Login() {
   const handleOAuth = async (provider: string) => {
     try {
       const res = await apiClient.auth.initiateOAuth(provider);
+      storeNext(nextPath === "/wins" ? null : nextPath);
       window.location.href = res.data.data.auth_url;
     } catch {
       // Error toast handled by interceptor
@@ -158,7 +188,20 @@ export default function Login() {
           <h1 className="text-xl font-semibold text-[var(--text-primary)]">
             trackmy<span className="text-[var(--accent-default)]">.</span>career
           </h1>
-          <p className="text-sm text-[var(--text-secondary)]">Sign in to your account</p>
+          {quickAdd === undefined ? (
+            <p className="text-sm text-[var(--text-secondary)]">Sign in to your account</p>
+          ) : (
+            <div className="text-center">
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                Sign in to log your win
+              </h2>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                {quickAdd
+                  ? `You will come straight back to the form with ${quickAdd} selected.`
+                  : "You will come straight back to the form."}
+              </p>
+            </div>
+          )}
         </div>
 
         {/* OAuth buttons */}
@@ -227,7 +270,7 @@ export default function Login() {
               {error && (
                 <p
                   className="rounded-[var(--radius-md)] bg-[var(--color-error)]/10 px-3 py-2 text-sm
-                  text-[var(--color-error)]"
+                  text-[var(--color-error-text)]"
                   role="alert"
                 >
                   {error}

@@ -114,38 +114,6 @@ const htmlCardClose = `
             </td>
           </tr>`
 
-const htmlFooterAndClose = `
-          <!-- Footer -->
-          <tr>
-            <td style="padding:24px 40px 32px;">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-                <tr>
-                  <td style="border-top:1px solid #ede7df;padding-top:20px;">
-                    <p style="margin:0;color:#a8a29e;font-size:12px;line-height:1.6;text-align:center;">
-                      {{.FooterText}}
-                    </p>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-        </table>
-        <!-- Sub-footer -->
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;">
-          <tr>
-            <td style="padding:20px 40px;text-align:center;">
-              <p style="margin:0;color:#a8a29e;font-size:11px;">
-                &copy; trackmy.career
-              </p>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`
-
 func ctaButton(label string) string {
 	return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto 28px;">
                 <tr>

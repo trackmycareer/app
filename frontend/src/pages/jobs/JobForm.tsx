@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { flushSync } from "react-dom";
 import type { FormEvent } from "react";
 import { useParams, useNavigate, useLocation } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -12,6 +13,7 @@ import { Select } from "@/components/Select";
 import { SpinnerIcon } from "@/components/icons";
 import { FormActionBar } from "@/components/FormActionBar";
 import { UnsavedChangesModal } from "@/components/UnsavedChangesModal";
+import { RecordLoadError, isNotFoundError } from "@/components/search/ItemGoneNotice";
 import { useFormSnapshot } from "@/hooks/useFormSnapshot";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import {
@@ -20,8 +22,12 @@ import {
   useUpdateJobMutation,
 } from "@/hooks/queries/useJobsQuery";
 import { useCompensationQuery, compensationKeys } from "@/hooks/queries/useCompensationQuery";
+import { useReminderPreferencesQuery } from "@/hooks/queries/useNotificationsQuery";
 import { apiClient } from "@/lib/api";
 import { JobCompensationSection } from "./JobCompensationSection";
+import { FIRST_MONTH_ID, ReviewCycleFields } from "./components/ReviewCycleFields";
+import type { ReviewDraft } from "./components/ReviewCycleFields";
+import { addMonths, todayISO as localTodayISO } from "@/lib/dates";
 import {
   draftFromCompensation,
   draftToPayload,
@@ -52,6 +58,9 @@ function todayISO(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+// Most contract, freelance and internship roles have no review cycle.
+const REVIEW_DEFAULT_ON = new Set(["full_time", "part_time"]);
+
 export default function JobForm() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -61,7 +70,14 @@ export default function JobForm() {
   // When creating, an accepted application can pass company/title to prefill.
   const prefill = (routerLocation.state ?? null) as { company?: string; title?: string } | null;
 
-  const { data: existingJob, isLoading: isLoadingJob } = useJobQuery(id ?? "");
+  const {
+    data: existingJob,
+    isLoading: isLoadingJob,
+    error: jobError,
+    refetch: refetchJob,
+  } = useJobQuery(id ?? "");
+  // A record that no longer exists replaces the form, so it must not hold the page.
+  const recordGone = isEditing && isNotFoundError(jobError);
   const { data: existingComp, isError: compFailed } = useCompensationQuery({
     enabled: isEditing,
   });
@@ -80,6 +96,17 @@ export default function JobForm() {
   const [workMode, setWorkMode] = useState("onsite");
   const [responsibilities, setResponsibilities] = useState("");
   const [notes, setNotes] = useState("");
+  const [review, setReview] = useState<ReviewDraft>({
+    reminders: true,
+    months: [],
+    nextDate: "",
+  });
+  // In a new form the reminder follows the employment type until the user
+  // ticks or unticks it themselves.
+  const [reviewTouched, setReviewTouched] = useState(false);
+  const [monthsError, setMonthsError] = useState("");
+  const [nextDateError, setNextDateError] = useState("");
+  const { data: reminderPrefs } = useReminderPreferencesQuery();
 
   const [companyError, setCompanyError] = useState("");
   const [titleError, setTitleError] = useState("");
@@ -113,16 +140,19 @@ export default function JobForm() {
       workMode,
       responsibilities,
       notes,
+      review: currentlyWorking ? review : null,
       comp: compEntries.filter((d) => !isBlankNewDraft(d)).map((d) => ({ ...d, key: "" })),
     },
     isEditing ? populated && compPopulated : true,
   );
-  const { blocker, allowLeave } = useUnsavedChangesGuard(dirty);
+  const { blocker, allowLeave } = useUnsavedChangesGuard(dirty && !recordGone);
 
   const handleDiscard = useCallback(() => {
     setCompanyError("");
     setTitleError("");
     setStartDateError("");
+    setMonthsError("");
+    setNextDateError("");
     setCompErrorKeys([]);
     setPopulated(false);
     setCompPopulated(false);
@@ -147,6 +177,12 @@ export default function JobForm() {
       setWorkMode(existingJob.work_mode || "onsite");
       setResponsibilities(existingJob.responsibilities ?? "");
       setNotes(existingJob.notes ?? "");
+      setReview({
+        reminders: existingJob.review?.reminders ?? false,
+        months: existingJob.review?.months ?? [],
+        nextDate: existingJob.review?.next_date ?? "",
+      });
+      setReviewTouched(true);
       setPopulated(true);
     }
   }, [isEditing, existingJob, populated]);
@@ -227,6 +263,23 @@ export default function JobForm() {
 
       if (hasError) return;
 
+      if (currentlyWorking && review.reminders) {
+        const monthsMissing = review.months.length === 0;
+        const tooFar = !!review.nextDate && review.nextDate > addMonths(localTodayISO(), 36);
+        // Render the error text before moving focus, so it is read with the field.
+        flushSync(() => {
+          setMonthsError(monthsMissing ? "Choose at least one month, or untick the reminder." : "");
+          setNextDateError(tooFar ? "Next review date must be within 3 years." : "");
+        });
+        if (monthsMissing || tooFar) {
+          document.getElementById(monthsMissing ? FIRST_MONTH_ID : "review-next-date")?.focus();
+          return;
+        }
+      } else {
+        setMonthsError("");
+        setNextDateError("");
+      }
+
       // Validate the compensation rows before persisting anything.
       const invalidKeys = compEntries
         .filter((d) => parseDraftAmounts(d) === null)
@@ -251,6 +304,16 @@ export default function JobForm() {
         work_mode: workMode,
         responsibilities: responsibilities.trim() || null,
         notes: notes.trim() || null,
+        // Ended roles keep whatever review cycle they had; nothing is sent for them.
+        ...(currentlyWorking
+          ? {
+              review: {
+                reminders: review.reminders,
+                months: review.reminders ? review.months : [],
+                next_date: review.reminders ? review.nextDate || null : null,
+              },
+            }
+          : {}),
       };
 
       setSubmitting(true);
@@ -284,6 +347,7 @@ export default function JobForm() {
       workMode,
       responsibilities,
       notes,
+      review,
       isEditing,
       id,
       createMutation,
@@ -309,6 +373,22 @@ export default function JobForm() {
             aria-hidden="true"
           />
           <span className="sr-only">Loading role...</span>
+        </div>
+      </>
+    );
+  }
+
+  if (isEditing && jobError && (recordGone || !existingJob)) {
+    return (
+      <>
+        <Topbar title="Edit Role" />
+        <div className="mx-auto max-w-2xl p-4 lg:p-6">
+          <RecordLoadError
+            error={jobError}
+            typeLabel="job"
+            listPath="/jobs"
+            onRetry={() => void refetchJob()}
+          />
         </div>
       </>
     );
@@ -384,7 +464,15 @@ export default function JobForm() {
             <Select
               label="Employment type"
               value={employmentType}
-              onChange={(e) => setEmploymentType(e.target.value)}
+              onChange={(e) => {
+                setEmploymentType(e.target.value);
+                if (!isEditing && !reviewTouched) {
+                  setReview((prev) => ({
+                    ...prev,
+                    reminders: REVIEW_DEFAULT_ON.has(e.target.value),
+                  }));
+                }
+              }}
             >
               {EMPLOYMENT_TYPE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -464,6 +552,21 @@ export default function JobForm() {
                 focus:ring-offset-[var(--bg-base)]"
             />
           </div>
+
+          <ReviewCycleFields
+            value={review}
+            onChange={(next) => {
+              if (next.reminders !== review.reminders) setReviewTouched(true);
+              if (next.months.length > 0 || !next.reminders) setMonthsError("");
+              if (next.nextDate !== review.nextDate) setNextDateError("");
+              setReview(next);
+            }}
+            current={currentlyWorking}
+            leadWeeks={reminderPrefs?.review_lead_weeks ?? 4}
+            monthsError={monthsError}
+            nextDateError={nextDateError}
+            ready={!isEditing || populated}
+          />
 
           <div className="border-t border-[var(--border-subtle)] pt-5">
             <JobCompensationSection
